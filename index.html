@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الجمعية - تحصيل الأقساط</title>
+<style>
+:root{--g1:#1f6f54;--g2:#2e9e78;--bg:#eef3f1;--card:#fff;--ink:#1d2b26;--muted:#6b7b75;--red:#c0392b;--amber:#d68910}
+*{box-sizing:border-box}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+header{background:linear-gradient(135deg,var(--g1),var(--g2));color:#fff;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+header h1{margin:0;font-size:19px}
+main{padding:16px;max-width:1080px;margin:auto}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border-radius:14px;padding:14px;box-shadow:0 2px 10px rgba(0,0,0,.06);border-right:5px solid var(--g2)}
+.stat b{display:block;font-size:22px;margin-top:4px}
+.stat.red{border-color:var(--red)}
+.stat.amber{border-color:var(--amber)}
+.stat span{color:var(--muted);font-size:13px}
+.bar{height:10px;background:#dfe8e4;border-radius:10px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--g2),var(--g1))}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);gap:5px}
+input,select{padding:9px;border:1px solid #c9d6d1;border-radius:9px;font-size:15px;min-width:130px;background:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px}
+.btn{background:var(--g1);color:#fff;border:0;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600}
+.btn:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.red{background:var(--red)}
+.btn.gray{background:#6c7a75}
+.btn.ghost{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.5)}
+.btn.big{width:100%;padding:15px;font-size:16px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #e3ebe8;padding:9px 8px;text-align:center;vertical-align:middle}
+th{background:#f3f8f6;color:var(--muted);font-weight:600}
+.name{text-align:right;font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.tabs button{background:#fff;border:1px solid #d5e1dc;padding:9px 14px;border-radius:20px;cursor:pointer;font-size:14px;color:var(--ink)}
+.tabs button.on{background:var(--g1);color:#fff;border-color:var(--g1)}
+.st{display:inline-block;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600}
+.st.none{background:#fbe3e0;color:#922b21}
+.st.pending{background:#fdf1d8;color:#7d5a03}
+.st.confirmed{background:#d5f0e0;color:#196f3d}
+.st.rejected{background:#fbe3e0;color:#922b21}
+.st.unable{background:#e5e8ea;color:#3b4449}
+tr.late td{background:#fff7f6}
+.msg{padding:10px 12px;border-radius:10px;margin:8px 0;font-size:14px}
+.msg.ok{background:#d5f0e0;color:#196f3d}
+.msg.bad{background:#fbe3e0;color:#922b21}
+.muted{color:var(--muted);font-size:13px}
+.wrap{overflow-x:auto}
+tfoot td{font-weight:700;background:#f7faf9}
+@media (max-width:600px){header h1{font-size:16px}main{padding:10px}.card{padding:12px}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+<header>
+  <h1 id="title">الجمعية</h1>
+  <button class="btn ghost" id="logoutBtn" style="display:none">خروج</button>
+</header>
+<main id="app"></main>
+
+<script>
+const SB_URL = 'https://sajdslecqsptdnktdniw.supabase.co';
+const SB_KEY = 'sb_publishable_2DCiVO1FlLhrFmcUwyTvNA_v9ICS-WK';
+const VAPID_PUBLIC = 'BHSOsod5FYblBHjPFtPyL_rjqFVjHL5hPZItzyWhctqfbeVHpvr3oPtw5KbZt5aTnoqH2vXH8yrre4lKQBuILO8';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const LS_MEMBER = 'jamaya_member_v1';
+const app = document.getElementById('app');
+
+let ctx = { role: null, member: null, pin: null, settings: null, payments: [], members: [], adminTab: 'members' };
+
+/* ---------- أدوات ---------- */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+const normDigits = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+function setMsg(id, text, ok) {
+  const el = document.getElementById(id);
+  if (el) { el.className = 'msg ' + (ok ? 'ok' : 'bad'); el.textContent = text; }
+}
+function monthsCount(){ return ctx.settings ? (ctx.settings.months || 0) : 0; }
+function monthName(i){
+  if(!ctx.settings || !ctx.settings.start_month) return 'الشهر ' + i;
+  const d = new Date(ctx.settings.start_month + 'T00:00:00');
+  return new Date(d.getFullYear(), d.getMonth() + i - 1, 1).toLocaleDateString('ar', { month:'long', year:'numeric' });
+}
+function currentMonthIndex(){
+  if(!ctx.settings || !ctx.settings.start_month) return 0;
+  const d = new Date(ctx.settings.start_month + 'T00:00:00'), now = new Date();
+  return (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth()) + 1;
+}
+function payOf(memberId, month, kind, list){
+  return (list || []).find(p => p.member_id === memberId && p.month_index === month && p.kind === kind);
+}
+const STATUS_TXT = { none:'لم يُدفع', pending:'بانتظار التأكيد', confirmed:'مؤكد', rejected:'مرفوض - أعد الرفع', unable:'لا أستطيع الدفع' };
+function badge(status){ return '<span class="st ' + status + '">' + (STATUS_TXT[status] || status) + '</span>'; }
+function statusOf(p){ return p ? p.status : 'none'; }
+
+/* ---------- البداية ---------- */
+async function start(){
+  document.getElementById('logoutBtn').onclick = logout;
+  const saved = JSON.parse(localStorage.getItem(LS_MEMBER) || 'null');
+  if (saved) {
+    const ok = await loginMember(saved.id, saved.pin, true);
+    if (ok) return;
+  }
+  home();
+}
+function logout(){
+  localStorage.removeItem(LS_MEMBER);
+  sb.auth.signOut();
+  ctx = { role:null, member:null, pin:null, settings:null, payments:[], members:[], adminTab:'members' };
+  document.getElementById('logoutBtn').style.display = 'none';
+  document.getElementById('title').textContent = 'الجمعية';
+  home();
+}
+function home(){
+  app.innerHTML = '<div class="card"><h2>الدخول</h2>' +
+    '<div class="row"><button class="btn big" id="gMember">مشترك</button></div>' +
+    '<div class="row"><button class="btn gray big" id="gAdmin">مسؤول الجمعية</button></div></div>';
+  document.getElementById('gMember').onclick = memberLogin;
+  document.getElementById('gAdmin').onclick = adminLogin;
+}
+
+/* ---------- المشترك ---------- */
+async function memberLogin(){
+  const { data, error } = await sb.rpc('list_members');
+  if (error) { app.innerHTML = '<div class="msg bad">تعذر تحميل الأسماء: ' + esc(error.message) + '</div>'; return; }
+  if (!data || !data.length) { app.innerHTML = '<div class="card">لا يوجد أعضاء مسجلون بعد.</div><button class="btn gray" id="back">رجوع</button>'; document.getElementById('back').onclick = home; return; }
+  app.innerHTML = '<div class="card"><h2>دخول المشترك</h2>' +
+    '<div class="row"><label>اختر اسمك<select id="mSel">' +
+    data.map(m => '<option value="' + esc(m.id) + '" data-pin="' + (m.has_pin ? 1 : 0) + '">' + esc(m.name) + '</option>').join('') +
+    '</select></label></div>' +
+    '<div id="pinBox"></div><div id="mMsg"></div>' +
+    '<button class="btn gray" id="back">رجوع</button></div>';
+  document.getElementById('back').onclick = home;
+  const sel = document.getElementById('mSel');
+  const drawPin = () => {
+    const hasPin = sel.selectedOptions[0].dataset.pin === '1';
+    document.getElementById('pinBox').innerHTML = hasPin
+      ? '<div class="row"><label>الرقم السري<input id="pin" type="password" inputmode="numeric" maxlength="8"></label><button class="btn" id="go">دخول</button></div>'
+      : '<p class="muted">أول دخول: اختر رقما سريا من 4 إلى 8 أرقام، وسيكون خاصا باسمك في هذا الجهاز.</p>' +
+        '<div class="row"><label>الرقم السري<input id="pin" type="password" inputmode="numeric" maxlength="8"></label>' +
+        '<label>أعد كتابته<input id="pin2" type="password" inputmode="numeric" maxlength="8"></label><button class="btn" id="go">حفظ ودخول</button></div>';
+    document.getElementById('go').onclick = async () => {
+      const pin = document.getElementById('pin').value.trim();
+      if (!hasPin) {
+        if (pin !== document.getElementById('pin2').value.trim()) { setMsg('mMsg', 'الرقمان غير متطابقين', false); return; }
+        const r = await sb.rpc('set_member_pin', { p_member: sel.value, p_pin: pin });
+        if (r.error) { setMsg('mMsg', r.error.message.includes('4 to 8') ? 'الرقم السري يجب أن يكون من 4 إلى 8 أرقام' : 'تعذر حفظ الرقم السري', false); return; }
+      }
+      await loginMember(sel.value, pin, false);
+    };
+  };
+  sel.onchange = drawPin; drawPin();
+}
+async function loginMember(id, pin, silent){
+  const { data, error } = await sb.rpc('member_login', { p_member: id, p_pin: pin });
+  if (error || !data) {
+    if (!silent) setMsg('mMsg', 'الرقم السري غير صحيح', false);
+    localStorage.removeItem(LS_MEMBER);
+    return false;
+  }
+  localStorage.setItem(LS_MEMBER, JSON.stringify({ id, pin }));
+  ctx.role = 'member'; ctx.member = data.member; ctx.pin = pin; ctx.settings = data.settings;
+  document.getElementById('title').textContent = (ctx.settings.name || 'الجمعية') + ' - ' + ctx.member.name;
+  document.getElementById('logoutBtn').style.display = '';
+  await memberDash();
+  return true;
+}
+async function loadMemberPayments(){
+  const { data, error } = await sb.rpc('member_payments', { p_member: ctx.member.id, p_pin: ctx.pin });
+  ctx.payments = error ? [] : (data || []);
+}
+async function memberDash(){
+  await loadMemberPayments();
+  const m = ctx.member, n = monthsCount(), cur = currentMonthIndex();
+  let late = 0;
+  let rows = '';
+  for (let i = 1; i <= n; i++) {
+    const sub = payOf(m.id, i, 'subscription', ctx.payments);
+    const tak = payOf(m.id, i, 'takaful', ctx.payments);
+    const isLate = i <= cur && (statusOf(sub) !== 'confirmed' || statusOf(tak) !== 'confirmed');
+    if (isLate) late++;
+    rows += '<tr class="' + (isLate ? 'late' : '') + '"><td class="name">' + esc(monthName(i)) + '</td>' +
+      cellFor(i, 'subscription', sub, m.subscription) + cellFor(i, 'takaful', tak, m.takaful) + '</tr>';
+  }
+  const lateTxt = late ? '<p class="msg bad">متأخر عن ' + late + ' شهر (أو قسط). الرجاء السداد.</p>' : '<p class="msg ok">لا يوجد تأخير.</p>';
+  app.innerHTML = memberStatsHtml() + '<div class="card"><h2>مرحبا ' + esc(m.name) + '</h2>' +
+    '<p>قسط الاشتراك الشهري: <b>' + num(m.subscription) + '</b> — التأمين التكافلي: <b>' + num(m.takaful) + '</b></p>' +
+    '<p>' + (m.round1 ? 'دورك في الاستلام: <b>' + m.round1 + '</b>' + (m.round2 ? ' ودور ثان: <b>' + m.round2 + '</b>' : '') : 'لم يُحدد دور الاستلام بعد') + '</p>' + lateTxt + '</div>' +
+    '<div class="card"><div class="wrap"><table><thead><tr><th class="name">الشهر</th><th>الاشتراك</th><th>التأمين</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="3" class="muted">لم تُحدد الأشهر بعد</td></tr>') + '</tbody></table></div></div>' +
+    '<div id="formBox"></div>';
+  bindMemberActions();
+  setupPush();
+}
+function urlB64ToUint8(b64){
+  const base = (b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base), c => c.charCodeAt(0));
+}
+async function setupPush(){
+  const box = document.createElement('div');
+  box.className = 'card';
+  document.getElementById('formBox').before(box);
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    box.innerHTML = '<p class="muted">هذا المتصفح لا يدعم الإشعارات. افتح التطبيق من متصفح حديث على رابط الموقع.</p>';
+    return;
+  }
+  let existing = null;
+  try { const reg = await navigator.serviceWorker.getRegistration('./sw.js'); existing = reg && await reg.pushManager.getSubscription(); } catch (e) {}
+  box.innerHTML = '<p>' + (existing ? 'التذكيرات مفعلة على هذا الجهاز.' : 'فعّل التذكيرات لتصلك تنبيهات موعد القسط والتأخير.') + '</p>' +
+    (existing ? '' : '<button class="btn" id="pushBtn">تفعيل التذكيرات</button>') + '<div id="pushMsg"></div>';
+  const b = document.getElementById('pushBtn');
+  if (b) b.onclick = enablePush;
+}
+async function enablePush(){
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { setMsg('pushMsg', 'لم تُمنح صلاحية الإشعارات', false); return; }
+    const reg = await navigator.serviceWorker.register('./sw.js');
+    await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(VAPID_PUBLIC) });
+    const j = sub.toJSON();
+    const { error } = await sb.rpc('member_save_push', { p_member: ctx.member.id, p_pin: ctx.pin, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    if (error) throw error;
+    setMsg('pushMsg', 'تم تفعيل التذكيرات على هذا الجهاز', true);
+    setupPush();
+  } catch (e) { setMsg('pushMsg', 'تعذر التفعيل: ' + (e.message || e), false); }
+}
+function cellFor(month, kind, p, due){
+  const st = statusOf(p);
+  let extra = '';
+  if (p && p.status === 'rejected' && p.admin_note) extra = '<div class="muted">' + esc(p.admin_note) + '</div>';
+  if (p && p.status === 'unable' && p.reason) extra = '<div class="muted">السبب: ' + esc(p.reason) + '</div>';
+  if (st === 'pending') extra = '<div class="muted">تم رفع الإيصال، بانتظار تأكيد المسؤول</div>';
+  const actions = (st === 'confirmed' || st === 'pending') ? '' :
+    '<div><button class="btn" data-act="pay" data-m="' + month + '" data-k="' + kind + '" data-due="' + num(due) + '">دفعت - ارفع الإيصال</button> ' +
+    (isReceived() ? '' : '<button class="btn red" data-act="unable" data-m="' + month + '" data-k="' + kind + '">لا أستطيع الدفع</button>') + '</div>';
+  return '<td>' + badge(st) + extra + actions + '</td>';
+}
+function bindMemberActions(){
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+    if (b.dataset.act === 'pay') showPayForm(Number(b.dataset.m), b.dataset.k, num(b.dataset.due));
+    else unableFlow(Number(b.dataset.m), b.dataset.k);
+  });
+}
+function isReceived(){
+  const r = ctx.member && ctx.member.round1;
+  return !!r && currentMonthIndex() >= Number(r);
+}
+// عدد الأقساط المعلن عدم دفعها، وتُخصم من الاستلام الأول
+function deductionOf(member){
+  const n = ctx.payments.filter(p => p.member_id === member.id && p.kind === 'subscription' && p.status === 'unable').length;
+  return n * num(member.subscription);
+}
+async function unableFlow(month, kind){
+  if (isReceived()) { alert('استلمت دورك، ولا يحق لك تأجيل القسط بعد الاستلام.'); return; }
+  const reason = prompt('اكتب سبب عدم قدرتك على الدفع:');
+  if (!reason || reason.trim().length < 2) return;
+  if (!confirm('التأكيد الأول: أنا لا أستطيع دفع ' + (kind === 'subscription' ? 'الاشتراك' : 'التأمين') + ' لشهر ' + month + ' بسبب: ' + reason.trim() + '\n\nهل تؤكد؟')) return;
+  if (!confirm('التأكيد الثاني والنهائي: إذا لم تكن قد استلمت بعد، سيُخصم قسط الاشتراك لهذا الشهر من استلامك عند الصرف. هل تؤكد مرة ثانية؟')) return;
+  const { error } = await sb.rpc('member_unable', { p_member: ctx.member.id, p_pin: ctx.pin, p_month: month, p_kind: kind, p_reason: reason.trim(), p_confirm: 2 });
+  if (error) { alert('تعذر الحفظ: ' + error.message); return; }
+  memberDash();
+}
+function showPayForm(month, kind, due){
+  const box = document.getElementById('formBox');
+  box.className = 'card';
+  box.innerHTML = '<h3>دفع ' + (kind === 'subscription' ? 'الاشتراك' : 'التأمين') + ' - ' + esc(monthName(month)) + '</h3>' +
+    '<div class="row"><label>المبلغ المدفوع<input id="pAmt" type="number" min="0" value="' + due + '"></label>' +
+    '<label>صورة الإيصال<input id="pFile" type="file" accept="image/*" capture="environment"></label></div>' +
+    '<div class="row"><button class="btn big" id="pSend">تحقق من الإيصال وأرسله</button></div>' +
+    '<div id="pMsg"></div>';
+  document.getElementById('pSend').onclick = () => submitPayment(month, kind);
+}
+async function submitPayment(month, kind){
+  const amount = num(document.getElementById('pAmt').value);
+  const file = document.getElementById('pFile').files[0];
+  if (amount <= 0) { setMsg('pMsg', 'اكتب المبلغ المدفوع', false); return; }
+  if (!file) { setMsg('pMsg', 'ارفع صورة الإيصال', false); return; }
+  const btn = document.getElementById('pSend'); btn.disabled = true;
+  setMsg('pMsg', 'جارٍ قراءة الإيصال...', true);
+  let ocrAmount = null, ocrText = '', found = false;
+  try {
+    const r = await Tesseract.recognize(file, 'ara+eng');
+    ocrText = (r.data.text || '').slice(0, 1000);
+    const nums = (normDigits(ocrText).match(/\d+(?:[.,]\d+)?/g) || []).map(x => parseFloat(x.replace(',', '.')));
+    found = nums.some(n => Math.abs(n - amount) < 0.001);
+    if (found) ocrAmount = amount;
+  } catch (e) { ocrText = ''; }
+  setMsg('pMsg', found ? 'تم العثور على المبلغ في الإيصال. جارٍ الإرسال...' : 'لم نجد المبلغ في الإيصال، سيراجعه المسؤول. جارٍ الإرسال...', found);
+  const path = ctx.member.id + '/' + crypto.randomUUID() + '.' + (file.name.split('.').pop() || 'jpg');
+  const up = await sb.storage.from('receipts').upload(path, file, { contentType: file.type || 'image/jpeg' });
+  if (up.error) { setMsg('pMsg', 'تعذر رفع الصورة: ' + up.error.message, false); btn.disabled = false; return; }
+  const r = await sb.rpc('member_submit_payment', { p_member: ctx.member.id, p_pin: ctx.pin, p_month: month, p_kind: kind,
+    p_amount: amount, p_receipt: path, p_ocr_amount: ocrAmount, p_ocr_text: ocrText });
+  if (r.error) { setMsg('pMsg', 'تعذر الإرسال: ' + r.error.message, false); btn.disabled = false; return; }
+  memberDash();
+}
+
+/* ---------- المسؤول ---------- */
+async function adminLogin(){
+  app.innerHTML = '<div class="card"><h2>دخول المسؤول</h2>' +
+    '<div class="row"><label>البريد (اسم المستخدم)<input id="aEmail" type="email"></label>' +
+    '<label>كلمة المرور<input id="aPass" type="password"></label></div>' +
+    '<div class="row"><button class="btn" id="aGo">دخول</button><button class="btn gray" id="back">رجوع</button></div>' +
+    '<div id="aMsg"></div></div>';
+  document.getElementById('back').onclick = home;
+  document.getElementById('aGo').onclick = async () => {
+    const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('aEmail').value.trim(), password: document.getElementById('aPass').value });
+    if (error) { setMsg('aMsg', 'بيانات الدخول غير صحيحة', false); return; }
+    const chk = await sb.from('admins').select('user_id');
+    if (chk.error || !chk.data || !chk.data.length) { await sb.auth.signOut(); setMsg('aMsg', 'هذا الحساب ليس مسؤولا للجمعية', false); return; }
+    ctx.role = 'admin';
+    document.getElementById('logoutBtn').style.display = '';
+    adminHome();
+  };
+}
+async function adminLoad(){
+  const [s, m, p] = await Promise.all([
+    sb.from('settings').select('*').eq('id', 1).single(),
+    sb.from('members').select('*').order('name'),
+    sb.from('payments').select('*, members(name)').order('month_index')
+  ]);
+  ctx.settings = s.data || { name:'', months:0, start_month:null };
+  ctx.members = m.data || [];
+  ctx.payments = p.data || [];
+  document.getElementById('title').textContent = (ctx.settings.name || 'الجمعية') + ' - المسؤول';
+}
+async function adminHome(){
+  await adminLoad();
+  const pendingCount = ctx.payments.filter(p => p.status === 'pending').length;
+  const tabs = [['members','الأعضاء والإعدادات'], ['pending','طلبات بانتظار التأكيد (' + pendingCount + ')'], ['table','جدول الشهور'], ['payout','الصرف حسب الدور'], ['report','التقرير']];
+  app.innerHTML = adminStatsHtml() + '<div class="tabs">' + tabs.map(t => '<button data-tab="' + t[0] + '" class="' + (ctx.adminTab === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div><div id="adminBody"></div>';
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { ctx.adminTab = b.dataset.tab; adminHome(); });
+  const body = document.getElementById('adminBody');
+  if (ctx.adminTab === 'members') body.innerHTML = adminMembersHtml();
+  if (ctx.adminTab === 'pending') body.innerHTML = adminPendingHtml();
+  if (ctx.adminTab === 'table') body.innerHTML = adminTableHtml();
+  if (ctx.adminTab === 'payout') body.innerHTML = adminPayoutHtml();
+  if (ctx.adminTab === 'report') body.innerHTML = adminReportHtml();
+  bindAdmin();
+}
+function adminMembersHtml(){
+  const s = ctx.settings;
+  const autoCard = '<div class="card"><button class="btn" id="autoBtn">توزيع الأدوار تلقائيا</button> <span class="muted">يملأ الأدوار حسب موقع كل عضو: قبل الهرم، الوسط، بعد الهرم. يمكنك تعديلها يدويا من الجدول بعد ذلك.</span></div>';
+  let h = '<div class="card"><h3>إعدادات الجمعية</h3><div class="row">' +
+    '<label>اسم الجمعية<input id="sName" value="' + esc(s.name) + '"></label>' +
+    '<label>عدد الأشهر<input id="sMonths" type="number" min="1" value="' + (s.months || '') + '"></label>' +
+    '<label>شهر البداية<input id="sStart" type="month" value="' + (s.start_month ? s.start_month.slice(0,7) : '') + '"></label>' +
+    '<label>يوم الاستحقاق (1-28)<input id="sDue" type="number" min="1" max="28" value="' + (s.due_day || 1) + '"></label>' +
+    '<label>تذكير قبل الاستحقاق (أيام)<input id="sRemind" type="number" min="0" max="28" value="' + (s.remind_before_days ?? 3) + '"></label>' +
+    '<button class="btn" id="sSave">حفظ الإعدادات</button></div><div id="sMsg"></div></div>';
+  h += '<div class="card"><h3>إضافة عضو</h3><div class="row">' +
+    '<label>الاسم<input id="nName"></label><label>الهاتف<input id="nPhone"></label>' +
+    '<label>الاشتراك الشهري<input id="nSub" type="number" min="0"></label>' +
+    '<label>التأمين الشهري<input id="nTak" type="number" min="0"></label>' +
+    '<label>نوع الاستلام<select id="nType"><option>كامل</option><option>نصفين</option></select></label>' +
+    '<label>موقع الاستلام<select id="nPos"><option value="">غير محدد</option><option value="before">قبل الهرم</option><option value="mid">الوسط</option><option value="after">بعد الهرم</option></select></label>' +
+    '<button class="btn" id="nAdd">إضافة</button></div></div>';
+  h += '<div class="card"><div class="wrap"><table><thead><tr><th class="name">الاسم</th><th>الهاتف</th><th>الاشتراك</th><th>التأمين</th><th>الاستلام</th><th>الموقع</th><th>الدور الأول</th><th>الدور الثاني</th><th>الرقم السري</th><th>حذف</th></tr></thead><tbody>';
+  ctx.members.forEach(m => {
+    h += '<tr><td class="name">' + esc(m.name) + '</td><td>' + esc(m.phone || '') + '</td>' +
+      '<td><input class="amt" style="width:80px" type="number" value="' + num(m.subscription) + '" data-f="subscription" data-id="' + m.id + '"></td>' +
+      '<td><input style="width:80px" type="number" value="' + num(m.takaful) + '" data-f="takaful" data-id="' + m.id + '"></td>' +
+      '<td>' + esc(m.receipt_type) + '</td><td>' + esc({before:'قبل الهرم',mid:'الوسط',after:'بعد الهرم','':'غير محدد'}[m.position]) + '</td>' +
+      '<td><input style="width:60px" type="number" value="' + (m.round1 || '') + '" data-f="round1" data-id="' + m.id + '"></td>' +
+      '<td><input style="width:60px" type="number" value="' + (m.round2 || '') + '" data-f="round2" data-id="' + m.id + '"></td>' +
+      '<td>' + (m.pin_hash ? '<button class="btn gray" data-reset="' + m.id + '">إعادة تعيين</button>' : 'لم يُحدد') + '</td>' +
+      '<td><button class="btn red" data-del="' + m.id + '">حذف</button></td></tr>';
+  });
+  h += '</tbody></table></div><p class="muted">تغيير الأرقام في الجدول يُحفظ تلقائيا. إعادة التعيين تسمح للمشترك باختيار رقم سري جديد.</p></div>';
+  return autoCard + h;
+}
+function adminPendingHtml(){
+  const list = ctx.payments.filter(p => p.status === 'pending');
+  if (!list.length) return '<div class="card">لا توجد طلبات بانتظار التأكيد.</div>';
+  return '<div class="card"><div class="wrap"><table><thead><tr><th class="name">المشترك</th><th>الشهر</th><th>النوع</th><th>المبلغ المدفوع</th><th>قراءة الإيصال</th><th>الإيصال</th><th>قرار</th></tr></thead><tbody>' +
+    list.map(p => '<tr><td class="name">' + esc(p.members ? p.members.name : '') + '</td><td>' + p.month_index + '</td>' +
+      '<td>' + (p.kind === 'subscription' ? 'اشتراك' : 'تأمين') + '</td><td>' + num(p.amount) + '</td>' +
+      '<td>' + (p.ocr_amount != null ? '<span class="st confirmed">وُجد المبلغ</span>' : '<span class="st pending">لم يُوجد</span>') + '</td>' +
+      '<td>' + (p.receipt_path ? '<button class="btn gray" data-view="' + p.id + '">عرض</button>' : '-') + '</td>' +
+      '<td><button class="btn" data-ok="' + p.id + '">تأكيد</button> <button class="btn red" data-no="' + p.id + '">رفض</button></td></tr>').join('') +
+    '</tbody></table></div></div>';
+}
+function adminTableHtml(){
+  const n = monthsCount(), cur = currentMonthIndex();
+  if (!ctx.members.length || !n) return '<div class="card">أضف الأعضاء وحدد عدد الأشهر أولا.</div>';
+  let h = '<div class="card"><div class="wrap"><table><thead><tr><th class="name">المشترك</th>';
+  for (let i = 1; i <= n; i++) h += '<th>' + i + '</th>';
+  h += '</tr></thead><tbody>';
+  ctx.members.forEach(m => {
+    h += '<tr><td class="name">' + esc(m.name) + '</td>';
+    for (let i = 1; i <= n; i++) {
+      const s = statusOf(payOf(m.id, i, 'subscription', ctx.payments));
+      const t = statusOf(payOf(m.id, i, 'takaful', ctx.payments));
+      const late = i <= cur && (s !== 'confirmed' || t !== 'confirmed');
+      h += '<td class="' + (late ? 'late' : '') + '" title="اشتراك: ' + STATUS_TXT[s] + ' / تأمين: ' + STATUS_TXT[t] + '">' + icon(s) + ' ' + icon(t) + '</td>';
+    }
+    h += '</tr>';
+  });
+  h += '</tbody></table></div><p class="muted">الرمز الأول للاشتراك والثاني للتأمين: ✓ مؤكد، ⏳ بانتظار التأكيد، ! لم يُدفع أو مرفوض، ✋ لا أستطيع الدفع. الخلفية الحمراء = متأخر.</p></div>';
+  return h;
+}
+function icon(s){ return ({confirmed:'✓', pending:'⏳', none:'!', rejected:'!', unable:'✋'})[s] || '!'; }
+/* ---------- لوحات المؤشرات ---------- */
+function stat(label, value, cls, extra){
+  return '<div class="stat ' + (cls || '') + '"><span>' + label + '</span><b>' + value + '</b>' + (extra || '') + '</div>';
+}
+function adminStatsHtml(){
+  const n = monthsCount(), cur = Math.min(currentMonthIndex(), n);
+  const pending = ctx.payments.filter(p => p.status === 'pending').length;
+  let late = 0;
+  ctx.members.forEach(m => {
+    for (let i = 1; i <= cur; i++) {
+      if (statusOf(payOf(m.id, i, 'subscription', ctx.payments)) !== 'confirmed' || statusOf(payOf(m.id, i, 'takaful', ctx.payments)) !== 'confirmed') { late++; break; }
+    }
+  });
+  const due = cur >= 1 ? ctx.members.reduce((t, m) => t + num(m.subscription) + num(m.takaful), 0) : 0;
+  const got = cur >= 1 ? ctx.payments.filter(p => p.month_index === cur && p.status === 'confirmed').reduce((t, p) => t + num(p.amount), 0) : 0;
+  const pct = due ? Math.min(100, Math.round(got * 100 / due)) : 0;
+  return '<div class="stats">' +
+    stat('الأعضاء', ctx.members.length) +
+    stat('تحصيل الشهر الحالي', got + ' من ' + due, '', '<div class="bar"><i style="width:' + pct + '%"></i></div>') +
+    stat('بانتظار تأكيدك', pending, pending ? 'amber' : '') +
+    stat('أعضاء متأخرون', late, late ? 'red' : '') +
+    '</div>';
+}
+function memberStatsHtml(){
+  const m = ctx.member, n = monthsCount(), cur = Math.min(currentMonthIndex(), n);
+  const per = num(m.subscription) + num(m.takaful);
+  const dueNow = per * Math.max(cur, 0);
+  const paid = ctx.payments.filter(p => p.status === 'confirmed').reduce((t, p) => t + num(p.amount), 0);
+  const remaining = Math.max(0, dueNow - paid);
+  const pct = dueNow ? Math.min(100, Math.round(paid * 100 / dueNow)) : 100;
+  const ded = deductionOf(m);
+  const notice = isReceived()
+    ? '<div class="msg bad">استلمت دورك، لذلك لا يحق لك تأجيل أي قسط بعد الآن.</div>' : '';
+  return notice + '<div class="stats">' +
+    stat('المستحق حتى الآن', dueNow) +
+    stat('المدفوع المؤكد', paid) +
+    stat('المتبقي عليك', remaining, remaining ? 'red' : '') +
+    stat('مخصوم من استلامك', ded, ded ? 'amber' : '') +
+    stat('نسبة السداد', pct + '%', '', '<div class="bar"><i style="width:' + pct + '%"></i></div>') +
+    '</div>';
+}
+
+/* ---------- الأدوار والصرف والتقرير (المسؤول) ---------- */
+function range(a, b){ const r = []; for (let i = a; i <= b; i++) r.push(i); return r; }
+function share(m, round){
+  if (m.receipt_type === 'نصفين') return (Number(m.round1) === round ? 0.5 : 0) + (Number(m.round2) === round ? 0.5 : 0);
+  return Number(m.round1) === round ? 1 : 0;
+}
+function potSub(){ return ctx.members.reduce((t, m) => t + num(m.subscription), 0); }
+function confirmedSum(memberId, kind){
+  return ctx.payments.filter(p => (memberId == null || p.member_id === memberId) && p.kind === kind && p.status === 'confirmed')
+    .reduce((t, p) => t + num(p.amount), 0);
+}
+async function autoAssign(){
+  const N = monthsCount();
+  if (!N) { alert('حدد عدد الأشهر في الإعدادات أولا'); return; }
+  const b = Math.floor(N / 3), c = Math.ceil(2 * N / 3);
+  const bands = { before: range(1, b), mid: range(b + 1, c), after: range(c + 1, N) };
+  const NEXT = { before:'mid', mid:'after', after:'after' };
+  const count = {};
+  for (let r = 1; r <= N; r++) count[r] = 0;
+  const list = k => (bands[k] && bands[k].length) ? bands[k] : range(1, N);
+  const pick = k => { const l = list(k); let best = l[0]; l.forEach(r => { if (count[r] < count[best]) best = r; }); count[best]++; return best; };
+  for (const m of ctx.members) {
+    const r1 = m.position ? pick(m.position) : (m.round1 || null);
+    const r2 = m.receipt_type === 'نصفين' ? (m.position ? pick(NEXT[m.position]) : (m.round2 || null)) : null;
+    const { error } = await sb.from('members').update({ round1: r1, round2: r2 }).eq('id', m.id);
+    if (error) { alert('تعذر حفظ الأدوار: ' + error.message); return; }
+  }
+  adminHome();
+}
+function adminPayoutHtml(){
+  const n = monthsCount();
+  if (!n) return '<div class="card">حدد عدد الأشهر في الإعدادات أولا</div>';
+  const P = potSub();
+  let h = '<div class="card"><p>المبلغ المخطط لكل دور (مجموع الاشتراكات) = <b>' + P + '</b></p><div class="wrap"><table><thead><tr><th>الدور</th><th>الشهر</th><th class="name">المستلمون</th><th>المجمّع المؤكد</th><th>المخطط</th></tr></thead><tbody>';
+  for (let r = 1; r <= n; r++) {
+    const rec = ctx.members.filter(m => share(m, r) > 0).map(m => {
+      const ded = Number(m.round1) === r ? deductionOf(m) : 0;
+      return esc(m.name) + ' (' + (share(m, r) === 1 ? 'كامل' : 'نصف') + '): ' + (P * share(m, r) - ded) + (ded ? ' (خصم ' + ded + ')' : '');
+    });
+    const coll = ctx.payments.filter(p => p.month_index === r && p.kind === 'subscription' && p.status === 'confirmed').reduce((t, p) => t + num(p.amount), 0);
+    h += '<tr><td>' + r + '</td><td>' + esc(monthName(r)) + '</td><td class="name">' +
+      (rec.length ? rec.join('<br>') : '<span style="color:#b03a2e">لا يوجد مستلم لهذا الدور</span>') + '</td><td>' + coll + '</td><td>' + P + '</td></tr>';
+  }
+  return h + '</tbody></table></div></div>';
+}
+function adminReportHtml(){
+  const n = monthsCount(), P = potSub();
+  let tDue = 0, tPaid = 0, tRec = 0, tkDue = 0, tkPaid = 0;
+  let h = '<div class="card"><div class="wrap"><table><thead><tr><th class="name">الاسم</th><th>نوع الاستلام</th><th>الاشتراكات المستحقة</th><th>المدفوع المؤكد</th><th>المتبقي</th><th>الاستلام المقرر</th><th>الفرق (استلام - مدفوع)</th><th>التأمين المستحق</th><th>التأمين المدفوع</th></tr></thead><tbody>';
+  ctx.members.forEach(m => {
+    const due = num(m.subscription) * n, paid = confirmedSum(m.id, 'subscription');
+    let sh = 0; for (let r = 1; r <= n; r++) sh += share(m, r);
+    const ded = deductionOf(m);
+    const rec = Math.max(0, P * sh - ded), tDueM = num(m.takaful) * n, tPaidM = confirmedSum(m.id, 'takaful');
+    tDue += due; tPaid += paid; tRec += rec; tkDue += tDueM; tkPaid += tPaidM;
+    h += '<tr><td class="name">' + esc(m.name) + '</td><td>' + esc(m.receipt_type) + '</td><td>' + due + '</td><td>' + paid + '</td><td>' + (due - paid) +
+      '</td><td>' + rec + '</td><td>' + (rec - paid) + '</td><td>' + tDueM + '</td><td>' + tPaidM + '</td></tr>';
+  });
+  h += '</tbody><tfoot><tr><td class="name">الإجمالي</td><td></td><td>' + tDue + '</td><td>' + tPaid + '</td><td>' + (tDue - tPaid) + '</td><td>' + tRec + '</td><td>' + (tRec - tPaid) + '</td><td>' + tkDue + '</td><td>' + tkPaid + '</td></tr></tfoot></table></div>';
+  h += '<p><b>صندوق التأمين التكافلي:</b> المستحق ' + tkDue + ' — المحصّل ' + tkPaid + ' — الرصيد الحالي ' + tkPaid + ' (بدون مبالغ مصروفة)</p></div>';
+  return h;
+}
+function bindAdmin(){
+  const $ = id => document.getElementById(id);
+  if ($('autoBtn')) $('autoBtn').onclick = autoAssign;
+  if ($('sSave')) $('sSave').onclick = async () => {
+    const start = $('sStart').value ? $('sStart').value + '-01' : null;
+    const { error } = await sb.from('settings').update({ name: $('sName').value.trim(), months: parseInt($('sMonths').value) || 0, start_month: start, due_day: parseInt($('sDue').value) || 1, remind_before_days: parseInt($('sRemind').value) || 0 }).eq('id', 1);
+    setMsg('sMsg', error ? 'تعذر الحفظ: ' + error.message : 'تم الحفظ', !error);
+    if (!error) adminHome();
+  };
+  if ($('nAdd')) $('nAdd').onclick = async () => {
+    const name = $('nName').value.trim();
+    if (!name) { alert('اكتب الاسم'); return; }
+    const { error } = await sb.from('members').insert({ name, phone: $('nPhone').value.trim(), subscription: num($('nSub').value),
+      takaful: num($('nTak').value), receipt_type: $('nType').value, position: $('nPos').value });
+    if (error) { alert('تعذر الإضافة: ' + error.message); return; }
+    adminHome();
+  };
+  document.querySelectorAll('[data-f]').forEach(inp => inp.onchange = async () => {
+    const f = inp.dataset.f;
+    const val = (f === 'round1' || f === 'round2') ? (parseInt(inp.value) || null) : num(inp.value);
+    await sb.from('members').update({ [f]: val }).eq('id', inp.dataset.id);
+  });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('حذف هذا العضو وكل دفعاته؟')) return;
+    await sb.from('members').delete().eq('id', b.dataset.del);
+    adminHome();
+  });
+  document.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
+    if (!confirm('سيُلغى الرقم السري الحالي لهذا العضو. متابعة؟')) return;
+    await sb.from('members').update({ pin_hash: null }).eq('id', b.dataset.reset);
+    adminHome();
+  });
+  document.querySelectorAll('[data-view]').forEach(b => b.onclick = async () => {
+    const p = ctx.payments.find(x => x.id === b.dataset.view);
+    const { data, error } = await sb.storage.from('receipts').createSignedUrl(p.receipt_path, 300);
+    if (error) { alert('تعذر فتح الإيصال'); return; }
+    window.open(data.signedUrl, '_blank');
+  });
+  document.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => {
+    await sb.from('payments').update({ status: 'confirmed', decided_at: new Date().toISOString() }).eq('id', b.dataset.ok);
+    adminHome();
+  });
+  document.querySelectorAll('[data-no]').forEach(b => b.onclick = async () => {
+    const note = prompt('سبب الرفض (يظهر للمشترك):', '');
+    if (note === null) return;
+    await sb.from('payments').update({ status: 'rejected', admin_note: note, decided_at: new Date().toISOString() }).eq('id', b.dataset.no);
+    adminHome();
+  });
+}
+
+start();
+</script>
+</body>
+</html>
