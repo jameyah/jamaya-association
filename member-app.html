@@ -93,6 +93,16 @@
     </div>
 
     <div class="card">
+      <h2>أرسل إيصال الدفعة</h2>
+      <div class="muted">اختر الشهر، ثم أرفق صورة الإيصال أو ملف PDF، واضغط إرسال. يراجع المسؤول الإيصال ويؤكد الدفعة.</div>
+      <div style="margin-top:10px"><label for="rcMonth">الشهر</label><select id="rcMonth" style="padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;max-width:340px;width:100%"></select></div>
+      <div style="margin-top:8px"><label for="rcAmount">المبلغ (ريال)</label><input id="rcAmount" type="number" min="0" step="0.001" inputmode="decimal" style="max-width:200px"></div>
+      <div style="margin-top:8px"><label for="rcFile">الإيصال (صورة أو PDF)</label><input id="rcFile" type="file" accept="image/*,application/pdf"></div>
+      <div style="margin-top:12px"><button onclick="sendReceipt()"><i class="ti ti-send"></i> إرسال الإيصال للتأكيد</button></div>
+      <div id="rcMsg"></div>
+    </div>
+
+    <div class="card">
       <h2>ما صُرف لك</h2>
       <div class="sheet"><table>
         <thead><tr><th>التاريخ</th><th>المبلغ</th><th>ملاحظة</th></tr></thead>
@@ -139,6 +149,7 @@ function errText(e){
     bad_code:'الرمز غير صحيح.',
     network:'تعذّر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.',
     weak_code:'الرمز الجديد قصير أو مطابق للرمز المؤقت.',
+    bad_month:'الشهر غير صحيح.',
     no_signature:'وقّع في المربع أولا.',
     need_agree:'ضع علامة الموافقة قبل التوقيع.',
     no_draft:'لا توجد وصية بانتظار توقيعك.',
@@ -194,6 +205,39 @@ function renderMember(d){
     $('mStats').innerHTML=''; $('mRows').innerHTML=''; $('mPayouts').innerHTML='';
   }
   renderWill(d);
+  fillReceiptForm(s);
+}
+
+function fillReceiptForm(s){
+  const sel=$('rcMonth'); if(!sel) return;
+  const rows=(s && s.rows)||[];
+  const due=rows.filter(r=>Number(r.due)>0 && Number(r.paid||0)<Number(r.due));
+  sel.innerHTML = due.length
+    ? due.map(r=>'<option value="'+r.month+'" data-left="'+(Number(r.due)-Number(r.paid||0))+'">الشهر '+r.month+' ('+esc(r.date)+')</option>').join('')
+    : '<option value="">لا توجد شهور مستحقة عليك الآن</option>';
+  const first = due[0];
+  $('rcAmount').value = first ? (Number(first.due)-Number(first.paid||0)) : '';
+  sel.onchange=()=>{ const o=sel.options[sel.selectedIndex]; $('rcAmount').value=o && o.dataset.left ? o.dataset.left : ''; };
+}
+function readFileBase64(file){
+  return new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result)); fr.onerror=()=>rej(fr.error); fr.readAsDataURL(file); });
+}
+async function sendReceipt(){
+  const month=Number($('rcMonth').value);
+  const amount=Number($('rcAmount').value);
+  const file=$('rcFile').files[0];
+  if(!month){ msg($('rcMsg'),'لا يوجد شهر مستحق لإرسال إيصال له.',false); return; }
+  if(!(amount>0)){ msg($('rcMsg'),'اكتب المبلغ المدفوع.',false); return; }
+  if(!file){ msg($('rcMsg'),'أرفق صورة الإيصال أو ملف PDF.',false); return; }
+  if(file.size > 4*1024*1024){ msg($('rcMsg'),'الملف أكبر من 4 ميغابايت. صوّر الإيصال بدقة أقل.',false); return; }
+  const data=await readFileBase64(file);
+  const r=await api('upload_receipt', { month_index:month, amount:amount, file_type:file.type, file_base64:data });
+  if(r.status!==200){
+    const t={bad_month:'الشهر غير صحيح.',bad_amount:'المبلغ غير صحيح.',bad_file_type:'نوع الملف غير مدعوم. أرفق صورة أو PDF.',file_too_big:'الملف كبير جدا.',upload_failed:'تعذّر رفع الإيصال. حاول مرة أخرى.',save_failed:'تعذّر حفظ الإيصال. حاول مرة أخرى.',no_file:'الملف فارغ.'};
+    msg($('rcMsg'), t[r.body.error]||errText(r.body.error), false); return;
+  }
+  $('rcFile').value='';
+  msg($('rcMsg'),'تم إرسال الإيصال. سيراجعه المسؤول ويؤكد الدفعة.',true);
 }
 
 function renderWill(d){

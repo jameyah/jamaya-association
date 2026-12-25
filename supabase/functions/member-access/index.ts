@@ -85,5 +85,31 @@ Deno.serve(async (req) => {
     return json(await accountView({ ...acc }));
   }
 
+  if (action === "upload_receipt") {
+    if (acc.role !== "member") return json({ error: "forbidden" }, 403);
+    const month = Number(body.month_index);
+    const amount = Number(body.amount);
+    const { data: assoc } = await sb.from("associations").select("months").eq("id", acc.association_id).maybeSingle();
+    if (!Number.isInteger(month) || !assoc || month < 1 || month > assoc.months) return json({ error: "bad_month" }, 400);
+    if (!(amount > 0) || amount > 1000000) return json({ error: "bad_amount" }, 400);
+    const ext: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
+    const type = String(body.file_type || "");
+    if (!ext[type]) return json({ error: "bad_file_type" }, 400);
+    const b64 = String(body.file_base64 || "").replace(/^data:[^;]+;base64,/, "");
+    if (b64.length < 100) return json({ error: "no_file" }, 400);
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    if (bytes.length > 4 * 1024 * 1024) return json({ error: "file_too_big" }, 413);
+    const path = `${acc.association_id}/${acc.member_id}/${Date.now()}.${ext[type]}`;
+    const up = await sb.storage.from("receipts").upload(path, bytes, { contentType: type });
+    if (up.error) return json({ error: "upload_failed" }, 500);
+    const { error } = await sb.from("payments").insert({
+      association_id: acc.association_id, member_id: acc.member_id, month_index: month,
+      kind: "subscription", status: "pending", amount, receipt_path: path,
+      submitted_at: new Date().toISOString(),
+    });
+    if (error) return json({ error: "save_failed" }, 500);
+    return json({ ok: true });
+  }
+
   return json({ error: "bad_action" }, 400);
 });
