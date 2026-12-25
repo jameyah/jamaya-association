@@ -49,6 +49,7 @@
   table.xl td.cap{background:var(--cap);font-weight:bold}
   table.xl td.unpaid{background:#f8d7da;color:#842029;font-weight:bold}
   table.xl td.double{background:#cfe2ff;color:#084298;font-weight:bold}
+  table.xl td.held{background:#fff3cd;color:#664d03}
   table.xl td.bad{background:#ffb4b4;color:#7a0000;font-weight:bold}
   table.xl input.sub{width:70px;border:0;background:transparent;text-align:center;font-size:12px;padding:0}
   table.xl input.sub:focus{outline:2px solid var(--g);background:#fff}
@@ -242,7 +243,7 @@ async function loadCurrent(){
   if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; return; }
   const id=S.cur.id;
   const [mRes,pRes,aRes,cRes]=await Promise.all([
-    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
+    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
     sb.from('payments').select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at').eq('association_id',id).order('submitted_at',{ascending:false,nullsFirst:false}),
     sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false}),
     sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month')
@@ -339,6 +340,15 @@ function waLink(m, customText){
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
 }
 
+const STATUS_OPTS=[['active','نشط'],['paused','متوقف (لا يدفع الآن)'],['closed','خارج'],['deceased','متوفى']];
+// تغيير حالة العضو: الإيقاف هنا يُظهر استلاماته كمحجوزة، والخروج والوفاة لهما قواعدهما لاحقا
+async function setStatus(id, value){
+  const m=S.members.find(x=>x.id===id); if(!m) return;
+  if(value!=='active' && !confirm('تغيير حالة العضو إلى: '+(STATUS_OPTS.find(o=>o[0]===value)||[])[1]+'؟')){ renderMembers(); return; }
+  await savePatch(id, {status:value}, 'تم تغيير الحالة.');
+  renderMembers();
+}
+
 function renderMembers(){
   const box=document.getElementById('p-members');
   let h=`<div class="card"><div class="row muted">
@@ -349,7 +359,7 @@ function renderMembers(){
   S.members.forEach((m,idx)=>{
     h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${esc(m.phone||'—')}</td>
       <td>${dateOf(S.joined[m.id]||m.created_at)}</td><td>${dateOf(S.changed[m.id])}</td>
-      <td>${m.active===false?'<span class="pill p-no">غير نشط</span>':'<span class="pill p-ok">نشط</span>'}</td>
+      <td><select onchange="setStatus('${m.id}',this.value)">${STATUS_OPTS.map(o=>`<option value="${o[0]}" ${(m.status||'active')===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></td>
       <td>${waLink(m)?`<a class="sec" style="padding:4px 10px;text-decoration:none" target="_blank" rel="noopener" href="${waLink(m)}"><i class="ti ti-brand-whatsapp"></i> إرسال</a>`:'—'}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
@@ -762,12 +772,12 @@ function renderSchedule(){
   S.members.forEach(m=>{ h+=`<td>${fmt(m.subscription)}</td>`; });
   h+='<td></td><td></td></tr>';
   h+='</thead><tbody>';
-  let all=0;
+  let all=0, heldTotal=0;
   for(let i=M;i>=1;i--){
     const t=Object.values(cell[i]||{}).reduce((x,y)=>x+y,0); all+=t;
     const cap=plan.capM[i];
     h+=`<tr><td class="c1">${i}</td><td>${monthLabel(start,i-1)}</td>`;
-    S.members.forEach(m=>{ const v=(cell[i]&&cell[i][m.id])||0; h+=`<td class="in">${v?fmt(v):''}</td>`; });
+    S.members.forEach(m=>{ const v=(cell[i]&&cell[i][m.id])||0; const held=m.status==='paused'&&v>0; if(held) heldTotal+=v; h+=`<td class="${held?'held':'in'}">${v?fmt(v):''}</td>`; });
     h+=`<td class="cap">${fmt(cap)}</td><td class="${t!==cap?'bad':'cap'}">${fmt(t)}</td></tr>`;
   }
   // أسفل كل عضو: مستحقه ومبلغ كل استلام (نصف أول ونصف ثان، أو استلام كامل)
@@ -783,6 +793,7 @@ function renderSchedule(){
   h+='<td></td><td></td></tr>';
   h+='</tbody></table></div></div>';
   const okAll=Object.keys(plan.capM).every(i=>{ const t=Object.values(cell[i]||{}).reduce((x,y)=>x+y,0); return Math.abs(t-plan.capM[i])<0.01; });
+  if(heldTotal>0) h+=`<div class="muted"><span class="held" style="padding:2px 8px">محجوز</span> مبالغ استلامات الأعضاء المتوقفين: ${fmt(heldTotal)} ريال، تبقى في الجمعية حتى يُسدَّد أو يُحسم وضعهم.</div>`;
   h+=`<div class="muted">${okAll?'كل المستحقات موزعة بالكامل ولا يبقى مبلغ.':'تحذير: التوزيع لا يطابق القدرة في بعض الشهور.'}</div>`;
   box.innerHTML=h;
 }
