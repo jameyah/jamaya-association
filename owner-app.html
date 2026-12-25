@@ -284,17 +284,28 @@ function renderAssocs(){
 }
 
 // ---------- الصفحة 2: الأعضاء وبياناتهم ----------
+// رابط واتساب مباشر للعضو برسالة جاهزة، يُفتح من المتصفح مباشرة دون موقع وسيط
+// الرقم العماني (8 أرقام) يأخذ مفتاح 968 تلقائيا. نص الرسالة الافتراضي قابل للتغيير لاحقا.
+function waLink(m){
+  let d=String(m.phone||'').replace(/\D/g,'');
+  if(!d) return null;
+  if(d.length===8) d='968'+d;
+  const text=`السلام عليكم ${m.name}، من ${S.cur.name}.`;
+  return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
+}
+
 function renderMembers(){
   const box=document.getElementById('p-members');
   let h=`<div class="card"><div class="row muted">
     <span><i class="ti ti-users"></i> عدد الأعضاء: ${S.members.length}</span>
     <span>· مجموع الاشتراكات الشهرية: ${fmt(S.members.reduce((t,m)=>t+Number(m.subscription||0),0))} ريال</span>
   </div></div>`;
-  h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الهاتف</th><th>تاريخ الانضمام</th><th>آخر تعديل</th><th>الحالة</th></tr></thead><tbody>';
+  h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الهاتف</th><th>تاريخ الانضمام</th><th>آخر تعديل</th><th>الحالة</th><th>واتساب</th></tr></thead><tbody>';
   S.members.forEach((m,idx)=>{
     h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${esc(m.phone||'—')}</td>
       <td>${dateOf(S.joined[m.id]||m.created_at)}</td><td>${dateOf(S.changed[m.id])}</td>
-      <td>${m.active===false?'<span class="pill p-no">غير نشط</span>':'<span class="pill p-ok">نشط</span>'}</td></tr>`;
+      <td>${m.active===false?'<span class="pill p-no">غير نشط</span>':'<span class="pill p-ok">نشط</span>'}</td>
+      <td>${waLink(m)?`<a class="sec" style="padding:4px 10px;text-decoration:none" target="_blank" rel="noopener" href="${waLink(m)}"><i class="ti ti-brand-whatsapp"></i> إرسال</a>`:'—'}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
   h+='<div class="hint">إضافة عضو وتعديل بياناته من هنا لم تُبنَ بعد.</div>';
