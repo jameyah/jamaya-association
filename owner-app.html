@@ -149,9 +149,11 @@ function computePyramid(list, M){
   });
   full.forEach(m=>{ amounts[m.id]={a1:total(m), a2:0, full:true}; });
   const item=(m,amt,half)=>({id:m.id, amt, key:m.id+'|'+half});
-  const pre=full.filter(m=>m.position==='before').map(m=>item(m,total(m),1));
-  const mid=full.filter(m=>m.position!=='before' && m.position!=='after').map(m=>item(m,total(m),1));
-  const post=full.filter(m=>m.position==='after').map(m=>item(m,total(m),1));
+  // الاستلامات الكاملة: عدد منها ممكن، ويُرتب كل منها بين الكاملين (round1) داخل موقعه
+  const fullOrder=byOrder(full,'round1');
+  const pre=fullOrder.filter(m=>m.position==='before').map(m=>item(m,total(m),1));
+  const mid=fullOrder.filter(m=>m.position!=='before' && m.position!=='after').map(m=>item(m,total(m),1));
+  const post=fullOrder.filter(m=>m.position==='after').map(m=>item(m,total(m),1));
   const first=firstOrder.map(m=>item(m,amounts[m.id].a1,1));
   const second=secondOrder.map(m=>item(m,amounts[m.id].a2,2));
   const queue=[...pre, ...first, ...mid, ...second, ...post];
@@ -344,7 +346,7 @@ function renderSubs(){
   </div></div>`;
   h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr>'
    +'<th class="c1">NO</th><th class="c2">الإسم</th><th>رقم الهاتف</th><th>مبلغ الإشتراك</th>'
-   +'<th>نوع الاستلام</th><th>موقع الاستلام (للكامل)</th><th>ترتيب النصف الأول</th><th>ترتيب النصف الثاني</th>'
+   +'<th>نوع الاستلام</th><th>موقع الاستلام (للكامل)</th><th>ترتيب النصف الأول (أو ترتيب الكامل)</th><th>ترتيب النصف الثاني</th>'
    +'<th>موقع الإستلام للنصف الأول</th><th>موقع الإستلام للنصف الثاني</th><th>عدد الأشهر</th>'
    +'<th>مجموع المبلغ المستحق</th><th>النصف الأول</th><th>النصف الثاني</th><th>المجموع</th>'
    +'</tr></thead><tbody>';
@@ -366,7 +368,7 @@ function renderSubs(){
     h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${esc(m.phone||'—')}</td>
       <td><input class="sub" type="number" min="0" value="${Number(m.subscription||0)}" onchange="saveSub('${m.id}',this.value)"></td>
       <td>${typeSel}</td><td>${posSel}</td>
-      <td><input class="sub" style="width:60px" type="number" min="1" value="${m.round1??''}" ${isFull?'disabled':''} onchange="setField('${m.id}','round1',this.value)"></td>
+      <td><input class="sub" style="width:60px" type="number" min="1" value="${m.round1??''}" title="${isFull?'ترتيب بين الاستلامات الكاملة':'ترتيب النصف الأول'}" onchange="setField('${m.id}','round1',this.value)"></td>
       <td><input class="sub" style="width:60px" type="number" min="1" value="${m.round2??''}" ${isFull?'disabled':''} onchange="setField('${m.id}','round2',this.value)"></td>
       <td>${isFull?spanText(plan.spans[m.id+'|1']):spanText(plan.spans[m.id+'|1'])}</td>
       <td>${isFull?'—':spanText(plan.spans[m.id+'|2'])}</td>
