@@ -99,6 +99,10 @@
       <div style="font-size:18px;color:var(--muted)" id="assocName"></div>
       <div style="font-size:24px;margin-top:6px">مرحبا بك</div>
     </div>
+    <div class="card" id="recvCard">
+      <div style="font-size:18px;color:var(--muted)">فترة الاستلام</div>
+      <div id="recvText" style="font-size:24px;margin-top:6px">—</div>
+    </div>
     <div class="row" style="margin-bottom:16px">
       <div class="stat"><b id="stPaid">—</b><span>المدفوع (ريال)</span></div>
       <div class="stat"><b id="stRemain">—</b><span>المتبقي (ريال)</span></div>
@@ -233,7 +237,20 @@ async function loadHome() {
   $('stRemain').textContent = fmt(m.remaining_to_date);
   $('stMonth').textContent = (a.current_month ?? '—') + ' / ' + (a.total_months ?? '—');
   $('stProg').textContent = (a.progress_percent ?? '—') + '%';
+  $('recvText').innerHTML = receiptText(data.receipt || {}, a.current_month);
   show('s-home2');
+}
+
+// نص فترة الاستلام: إن تم الاستلام يظهر ذلك صراحة، وإلا يظهر الموعد المحدد
+function receiptText(r, cur) {
+  const done = '<span style="color:var(--green);font-weight:600"><i class="ti ti-circle-check"></i> ';
+  if (r.received && (r.round2 == null || cur >= r.round2)) return done + 'تم الاستلام</span>';
+  if (r.received) return done + 'تم استلام النصف الأول</span><br>' + `النصف الثاني: الشهر ${r.round2}`;
+  if (r.round1 == null && r.round2 == null) return 'لم يُحدد موعد الاستلام بعد';
+  const parts = [];
+  if (r.round1 != null) parts.push(`النصف الأول: الشهر ${r.round1}` + (r.months_until_round1 > 0 ? ` (بعد ${r.months_until_round1} شهرا)` : ''));
+  if (r.round2 != null) parts.push(`النصف الثاني: الشهر ${r.round2}`);
+  return parts.join('<br>');
 }
 
 function logout() {
