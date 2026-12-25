@@ -685,6 +685,17 @@ function renderSchedule(){
     S.members.forEach(m=>{ const v=(cell[i]&&cell[i][m.id])||0; h+=`<td class="in">${v?fmt(v):''}</td>`; });
     h+=`<td class="cap">${fmt(cap)}</td><td class="${t!==cap?'bad':'cap'}">${fmt(t)}</td></tr>`;
   }
+  // أسفل كل عضو: مستحقه ومبلغ كل استلام (نصف أول ونصف ثان، أو استلام كامل)
+  const am=plan.amounts;
+  h+='<tr><td class="c1"></td><td><b>مجموع المستحق</b></td>';
+  S.members.forEach(m=>{ h+=`<td class="cap">${fmt(Number(m.subscription||0)*M)}</td>`; });
+  h+='<td></td><td></td></tr>';
+  h+='<tr><td class="c1"></td><td><b>استلام النصف الأول / الكامل</b></td>';
+  S.members.forEach(m=>{ h+=`<td class="cap">${fmt((am[m.id]||{}).a1||0)}</td>`; });
+  h+='<td></td><td></td></tr>';
+  h+='<tr><td class="c1"></td><td><b>استلام النصف الثاني</b></td>';
+  S.members.forEach(m=>{ const a=am[m.id]||{}; h+=`<td class="cap">${a.full?'—':fmt(a.a2||0)}</td>`; });
+  h+='<td></td><td></td></tr>';
   h+='</tbody></table></div></div>';
   h+=`<div class="muted">${all===cap*M?'كل المستحقات موزعة بالكامل ولا يبقى مبلغ.':'تحذير: التوزيع لا يطابق المستحق.'}</div>`;
   box.innerHTML=h;
