@@ -121,56 +121,96 @@ function monthLabel(startIso, i){ const d=new Date(startIso+'T00:00:00Z'); d.set
 const dateOf = iso => iso ? new Date(iso).toLocaleDateString('en-GB',{timeZone:'Asia/Muscat'}) : '—';
 
 // ---------- محرك الاستلامات ----------
-// نوعان: "نصفين" = هرمي (نصف أول ونصف ثان في موقعين)، و"كامل" = استلام كامل جمعيته في موقع واحد:
-// متقدم (في البداية)، أو وسط (بين النصفين)، أو متأخر (في القمة/النهاية).
-// الترتيب: round1 لترتيب النصف الأول، وround2 لترتيب النصف الثاني (وإن لم يُحدد فيُعكس ترتيب الأول).
-// مبلغ كل نصف قد يُحدد (amount1/amount2)، والنصف الآخر يكمل تلقائيا.
-// الأشهر تُحسب من القدرة C (مجموع الاشتراكات): كل شهر يستلم حتى C، والباقي يكمل في الشهر التالي.
-function computePyramid(list, M){
-  const H=Math.floor(M/2), C=list.reduce((t,m)=>t+Number(m.subscription||0),0);
-  const cell={}, amounts={}, spans={};
-  let overflow=false;
-  if(C<=0 || H<1) return {cell, C, H, amounts, spans, overflow};
-  const sub=m=>Number(m.subscription||0), total=m=>sub(m)*M;
-  const pyr=list.filter(m=>m.receipt_type!=='كامل');
-  const full=list.filter(m=>m.receipt_type==='كامل');
-  const byOrder=(arr,field)=>arr.map((m,i)=>({m,i})).sort((x,y)=>{
-    const a=x.m[field], b=y.m[field];
-    if(a!=null && b!=null) return (a-b)||(x.i-y.i);
-    if(a!=null) return -1; if(b!=null) return 1;
-    return x.i-y.i;
-  }).map(x=>x.m);
-  const firstOrder=byOrder(pyr,'round1');
-  const secondOrder = pyr.some(m=>m.round2!=null) ? byOrder(pyr,'round2') : [...firstOrder].reverse();
-  pyr.forEach(m=>{
-    const t=total(m);
-    let a1 = m.amount1!=null ? Number(m.amount1) : (m.amount2!=null ? t-Number(m.amount2) : Math.floor(t/2));
-    amounts[m.id]={a1, a2:t-a1, full:false};
+// الاشتراك قد يتغير شهرا بشهر (جدول subscription_changes). المستحق = مجموع اشتراكات كل الشهور.
+// القدرة الشهرية = مجموع الاشتراكات الفعلية في ذلك الشهر.
+// تطبيق التغيير يبدأ من شهره فقط: الشهور قبله تبقى كما هي، والاستلامات المدفوعة قبله لا تتغير،
+// ويُعاد توزيع الباقي فقط. التغييرات تُطبق بالترتيب الزمني.
+// الاستلام: "نصفين" = هرمي، و"كامل" = استلام كامل في موقع (متقدم/وسط/متأخر).
+function subAt(m, month, changes){
+  let amt=Number(m.subscription||0);
+  for(const c of changes){ if(c.member_id===m.id && c.from_month<=month) amt=Number(c.amount); }
+  return amt;
+}
+function buildPlan(list, M, changes, prev){
+  const X = prev ? prev.X : 1;
+  const C={}; for(let m=1;m<=M;m++) C[m]=list.reduce((t,mm)=>t+subAt(mm,m,changes),0);
+  const E={}; list.forEach(mm=>{ let t=0; for(let k=1;k<=M;k++) t+=subAt(mm,k,changes); E[mm.id]=t; });
+  const amounts={};
+  const pyr=list.filter(mm=>mm.receipt_type!=='كامل');
+  const full=list.filter(mm=>mm.receipt_type==='كامل');
+  const debt={};
+  pyr.forEach(mm=>{
+    const t=E[mm.id];
+    let a1;
+    const started = prev && sumBefore(prev.alloc,X,mm.id+'|1')>0;
+    if(started) a1=prev.amounts[mm.id].a1;
+    else if(mm.amount1!=null) a1=Math.min(Number(mm.amount1),t);
+    else if(mm.amount2!=null) a1=Math.max(0,t-Number(mm.amount2));
+    else a1=Math.floor(t/2);
+    amounts[mm.id]={a1, a2:t-a1, full:false};
   });
-  full.forEach(m=>{ amounts[m.id]={a1:total(m), a2:0, full:true}; });
-  const item=(m,amt,half)=>({id:m.id, amt, key:m.id+'|'+half});
-  // الاستلامات الكاملة: عدد منها ممكن، ويُرتب كل منها بين الكاملين (round1) داخل موقعه
+  full.forEach(mm=>{ amounts[mm.id]={a1:E[mm.id], a2:0, full:true}; });
+  const byOrder=(arr,field)=>arr.map((mm,i)=>({mm,i})).sort((x,y)=>{
+    const a=x.mm[field], b=y.mm[field];
+    if(a!=null && b!=null) return (a-b)||(x.i-y.i);
+    if(a!=null) return -1; if(b!=null) return 1; return x.i-y.i;
+  }).map(x=>x.mm);
+  const firstOrder=byOrder(pyr,'round1');
+  const secondOrder = pyr.some(mm=>mm.round2!=null) ? byOrder(pyr,'round2') : [...firstOrder].reverse();
   const fullOrder=byOrder(full,'round1');
-  const pre=fullOrder.filter(m=>m.position==='before').map(m=>item(m,total(m),1));
-  const mid=fullOrder.filter(m=>m.position!=='before' && m.position!=='after').map(m=>item(m,total(m),1));
-  const post=fullOrder.filter(m=>m.position==='after').map(m=>item(m,total(m),1));
-  const first=firstOrder.map(m=>item(m,amounts[m.id].a1,1));
-  const second=secondOrder.map(m=>item(m,amounts[m.id].a2,2));
-  const queue=[...pre, ...first, ...mid, ...second, ...post];
-  let mi=1, cap=C;
-  for(const d of queue){
-    let amt=d.amt;
-    while(amt>0){
-      if(mi>M){ overflow=true; break; }
-      const take=Math.min(amt,cap);
-      cell[mi]=cell[mi]||{}; cell[mi][d.id]=(cell[mi][d.id]||0)+take;
-      spans[d.key]=spans[d.key]||{from:mi,to:mi};
-      spans[d.key].to=mi;
-      amt-=take; cap-=take;
-      if(cap===0){ mi++; cap=C; }
+  const item=(mm,amt,half)=>({id:mm.id, key:mm.id+'|'+half, amt});
+  const rem=(it)=>{ const done = prev ? sumBefore(prev.alloc,X,it.key) : 0; const r=it.amt-done; if(r<0){ debt[it.id]=-r; return 0; } return r; };
+  const pre=fullOrder.filter(mm=>mm.position==='before').map(mm=>item(mm,amounts[mm.id].a1,1));
+  const first=firstOrder.map(mm=>item(mm,amounts[mm.id].a1,1));
+  const mid=fullOrder.filter(mm=>mm.position!=='before' && mm.position!=='after').map(mm=>item(mm,amounts[mm.id].a1,1));
+  const second=secondOrder.map(mm=>item(mm,amounts[mm.id].a2,2));
+  const post=fullOrder.filter(mm=>mm.position==='after').map(mm=>item(mm,amounts[mm.id].a1,1));
+  const queue=[...pre,...first,...mid,...second,...post].map(it=>({...it, amt:rem(it)}));
+  // الشهور قبل X تُنسخ من الخطة السابقة، والباقي يُملأ من X
+  const alloc={};
+  for(let m=1;m<=M;m++){
+    alloc[m]={};
+    if(prev && m<X && prev.alloc[m]) alloc[m]={...prev.alloc[m]};
+  }
+  let qi=0;
+  for(let m=X;m<=M;m++){
+    let cap=C[m];
+    while(cap>0 && qi<queue.length){
+      const it=queue[qi];
+      if(it.amt<=0){ qi++; continue; }
+      const take=Math.min(it.amt,cap);
+      alloc[m][it.key]=(alloc[m][it.key]||0)+take;
+      it.amt-=take; cap-=take;
+      if(it.amt<=0) qi++;
     }
   }
-  return {cell, C, H, amounts, spans, overflow};
+  const overflow = queue.some(it=>it.amt>0);
+  const cell={}, spans={};
+  for(let m=1;m<=M;m++){
+    for(const key of Object.keys(alloc[m])){
+      const v=alloc[m][key]; if(!(v>0)) continue;
+      const mid_=key.split('|')[0];
+      cell[m]=cell[m]||{}; cell[m][mid_]=(cell[m][mid_]||0)+v;
+      spans[key]=spans[key]||{from:m,to:m}; spans[key].to=m;
+    }
+  }
+  const capM={}; for(let m=1;m<=M;m++) capM[m]=C[m];
+  const H=Math.floor(M/2);
+  return {cell, C: capM, capM, H, amounts, spans, overflow, debt, alloc, X};
+}
+function sumBefore(alloc, X, key){
+  let t=0; for(const m in alloc){ if(Number(m)<X && alloc[m][key]) t+=alloc[m][key]; } return t;
+}
+// يطبّق كل التغييرات بالترتيب الزمني. كل تغيير يُعاد توزيعه من شهره فقط.
+function computePyramid(list, M, changes){
+  const ch=(changes||[]).slice().sort((x,y)=>x.from_month-y.from_month);
+  let state=buildPlan(list, M, [], null);
+  const applied=[];
+  for(const c of ch){
+    applied.push(c);
+    state=buildPlan(list, M, applied, {alloc:state.alloc, amounts:state.amounts, X:Math.max(1,Math.min(M,c.from_month))});
+  }
+  return state;
 }
 
 // استلامات كل عضو: قائمة (شهر، مبلغ) مرتبة
@@ -196,13 +236,15 @@ async function loadAssocs(){
 
 async function loadCurrent(){
   if(!S.cur) return;
-  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; return; }
+  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; return; }
   const id=S.cur.id;
-  const [mRes,pRes,aRes]=await Promise.all([
+  const [mRes,pRes,aRes,cRes]=await Promise.all([
     sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
     sb.from('payments').select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at').eq('association_id',id).order('submitted_at',{ascending:false,nullsFirst:false}),
-    sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false})
+    sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false}),
+    sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month')
   ]);
+  S.changes = cRes.data || [];
   if(mRes.error){ say('تعذر تحميل الأعضاء: '+mRes.error.message,false); return; }
   S.members=mRes.data||[];
   S.payments=pRes.data||[];
@@ -214,7 +256,7 @@ async function loadCurrent(){
 function memberName(id){ const m=S.members.find(x=>x.id===id); return m?m.name:'(عضو محذوف)'; }
 function receiptNo(p){ return 'R-'+String(p.id).slice(0,8).toUpperCase(); }
 function curM(){ return S.cur.months||60; }
-function curPlan(){ const M=curM(); return computePyramid(S.members, M); }
+function curPlan(){ const M=curM(); return computePyramid(S.members, M, S.changes||[]); }
 
 // ---------- التنقل ----------
 const PAGES = {
@@ -352,7 +394,7 @@ function renderSubs(){
   let h=`<div class="card muted"><div class="row">
     <span>نمط التوزيع: <b>${modeLabel}</b></span>
     <span>· مدة الجمعية: ${M} شهرا</span>
-    <span>· القدرة الشهرية: ${fmt(plan.C)} ريال</span>
+    <span>· القدرة الشهرية: ${fmt(plan.capM[1])} ريال في البداية، وتتغير مع تغيير الاشتراكات</span>
     <span>· المبلغ الافتراضي لكل نصف: نصف الإجمالي، ويمكن تغييره</span><span>· نوع "نصفين" = هرمي، و"كامل" = استلام كامل في موقع واحد</span>
   </div></div>`;
   h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr>'
@@ -393,7 +435,33 @@ function renderSubs(){
     <td class="cap">${fmt(T.due)}</td><td class="cap">${fmt(T.f)}</td><td class="cap">${fmt(T.s)}</td><td class="cap">${fmt(T.f+T.s)}</td></tr>`;
   h+='</tbody></table></div></div>';
   if(plan.overflow) h+='<div class="msg err" style="display:block">تنبيه: الاستلامات تتجاوز مدة الجمعية. عدّل المبالغ أو الترتيب.</div>';
+  h+=`<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-arrows-exchange"></i> تغيير اشتراك عضو</h3>
+      <div class="muted">يطبّق التغيير من الشهر المحدد فقط، والشهور السابقة لا تتغير. يلزم موافقة العضو.</div>
+      <div class="row" style="margin-top:8px">
+        <div><label>العضو</label><select id="chMember" style="min-width:200px">${S.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+        <div><label>من الشهر</label><input id="chMonth" type="number" min="1" max="${M}" style="width:90px"></div>
+        <div><label>الاشتراك الجديد</label><input id="chAmount" type="number" min="0" step="0.001" style="width:120px"></div>
+        <label style="display:flex;align-items:center;gap:6px"><input id="chApprove" type="checkbox"> وافق العضو على التغيير</label>
+        <button onclick="saveSubChange()"><i class="ti ti-device-floppy"></i> حفظ التغيير</button>
+      </div>
+      <div style="margin-top:8px">${S.changes.length?S.changes.map(c=>`<div class="muted">${esc(memberName(c.member_id))}: من الشهر ${c.from_month} إلى ${fmt(c.amount)} ريال ${c.approved_at?'(بموافقة)':''}</div>`).join(''):'<div class="muted">لا توجد تغييرات.</div>'}</div>
+    </div>`;
   box.innerHTML=h;
+}
+
+async function saveSubChange(){
+  const memberId=document.getElementById('chMember').value;
+  const month=Number(document.getElementById('chMonth').value);
+  const amount=Number(document.getElementById('chAmount').value);
+  if(!document.getElementById('chApprove').checked){ say('يلزم موافقة العضو أولا.', false); return; }
+  if(!(month>=1 && month<=curM())){ say('الشهر يجب أن يكون بين 1 و'+curM()+'.', false); return; }
+  if(!(amount>=0)){ say('أدخل المبلغ الجديد.', false); return; }
+  if(DEMO){ S.changes.push({member_id:memberId, from_month:month, amount, approved_at:new Date().toISOString()}); say('وضع العرض: لا يُحفظ.', true); return renderSubs(); }
+  const {error}=await sb.from('subscription_changes').insert({association_id:S.cur.id, member_id:memberId, from_month:month, amount, approved_at:new Date().toISOString()});
+  if(error){ say('لم يُحفظ: '+error.message, false); return; }
+  say('تم حفظ التغيير، وأُعيد توزيع الاستلامات من ذلك الشهر.', true);
+  await loadCurrent();
+  renderSubs();
 }
 
 async function saveSub(id, value){
@@ -661,7 +729,7 @@ function renderSchedule(){
   const box=document.getElementById('p-schedule');
   if(S.cur.distribution_mode!=='pyramid'){ box.innerHTML='<div class="card muted">جدول نمط الأسهم لم يُبنَ بعد.</div>'; return; }
   const M=curM(), start=S.cur.start_month||'2022-10-01';
-  const plan=curPlan(), cell=plan.cell, cap=plan.C;
+  const plan=curPlan(), cell=plan.cell;
   // مطابق للأكسل: الأسماء أعمدة، والشهور صفوف، والأحدث في الأعلى
   let h='<div class="card"><div class="legend"><span class="cap">القدرة الشهرية</span><span class="bad">خطأ في التوزيع</span></div>';
   h+='<div class="sheet"><table class="xl"><thead>';
@@ -681,6 +749,7 @@ function renderSchedule(){
   let all=0;
   for(let i=M;i>=1;i--){
     const t=Object.values(cell[i]||{}).reduce((x,y)=>x+y,0); all+=t;
+    const cap=plan.capM[i];
     h+=`<tr><td class="c1">${i}</td><td>${monthLabel(start,i-1)}</td>`;
     S.members.forEach(m=>{ const v=(cell[i]&&cell[i][m.id])||0; h+=`<td class="in">${v?fmt(v):''}</td>`; });
     h+=`<td class="cap">${fmt(cap)}</td><td class="${t!==cap?'bad':'cap'}">${fmt(t)}</td></tr>`;
@@ -697,7 +766,8 @@ function renderSchedule(){
   S.members.forEach(m=>{ const a=am[m.id]||{}; h+=`<td class="cap">${a.full?'—':fmt(a.a2||0)}</td>`; });
   h+='<td></td><td></td></tr>';
   h+='</tbody></table></div></div>';
-  h+=`<div class="muted">${all===cap*M?'كل المستحقات موزعة بالكامل ولا يبقى مبلغ.':'تحذير: التوزيع لا يطابق المستحق.'}</div>`;
+  const okAll=Object.keys(plan.capM).every(i=>{ const t=Object.values(cell[i]||{}).reduce((x,y)=>x+y,0); return Math.abs(t-plan.capM[i])<0.01; });
+  h+=`<div class="muted">${okAll?'كل المستحقات موزعة بالكامل ولا يبقى مبلغ.':'تحذير: التوزيع لا يطابق القدرة في بعض الشهور.'}</div>`;
   box.innerHTML=h;
 }
 
