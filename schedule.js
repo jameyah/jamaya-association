@@ -53,4 +53,15 @@ function checkCapacity(receipts, capacityByMonth) {
   return { ok: problems.length === 0, totals, problems };
 }
 
-if (typeof module !== 'undefined') module.exports = { entitlement, splitPyramid, adjustPyramid, adjustBatches, checkCapacity };
+
+// نظام الدفعات: يحدد المدير عدد الدفعات وشهر كل دفعة، والمبلغ يُقسَّم بالتساوي تلقائيا
+// والباقي (إن وُجد) يُضاف إلى الدفعة الأخيرة
+function makeBatches(entitled, months) {
+  const n = months.length;
+  if (n === 0) throw new Error('يجب تحديد دفعة واحدة على الأقل');
+  const base = Math.floor(entitled / n);
+  const rest = entitled - base * n;
+  return months.map((month, i) => ({ month, amount: base + (i === n - 1 ? rest : 0) }));
+}
+
+if (typeof module !== 'undefined') module.exports = { entitlement, splitPyramid, adjustPyramid, adjustBatches, makeBatches, checkCapacity };
