@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>جدول الجمعية - المدير</title>
+<style>
+  :root { --green:#1f6f54; --line:#d6e2dc; --bg:#f4f7f6; --ink:#1d2b26; --muted:#5f6f69; --red:#a32d2d; --ok:#e8f3ef; --bad:#fbe9e9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,"Segoe UI",Tahoma,sans-serif; background:#fff; color:var(--ink); }
+  header { background:var(--green); color:#fff; padding:14px 18px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; font-size:13px; opacity:.9; }
+  .wrap { overflow:auto; max-height:calc(100vh - 110px); }
+  table { border-collapse:separate; border-spacing:0; font-size:14px; min-width:100%; }
+  th, td { border-bottom:1px solid var(--line); border-left:1px solid var(--line); padding:8px 10px; text-align:center; white-space:nowrap; background:#fff; }
+  thead th { position:sticky; top:0; background:#eef5f2; z-index:2; font-weight:600; }
+  tbody th { position:sticky; right:0; background:#fff; z-index:1; text-align:right; min-width:200px; }
+  thead th:first-child { z-index:3; }
+  .cell-r { background:#e8f3ef; color:var(--green); font-weight:600; }
+  .cell-h { background:#fff7e0; }
+  tfoot td, tfoot th { position:sticky; bottom:0; background:#f7f9f8; font-weight:600; z-index:2; }
+  .over { background:var(--bad) !important; color:var(--red); }
+  .legend { padding:10px 18px; font-size:13px; color:var(--muted); display:flex; gap:16px; flex-wrap:wrap; }
+  .legend span::before { content:""; display:inline-block; width:12px; height:12px; margin-left:6px; border-radius:3px; vertical-align:-2px; }
+  .l-r::before { background:#e8f3ef; } .l-h::before { background:#fff7e0; } .l-o::before { background:var(--bad); }
+  .note { font-size:12px; color:var(--muted); padding:0 18px 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>جدول الجمعية التجريبية: الاستلامات شهرا بشهر</h1>
+  <p>عرض تجريبي للشكل المتوقع. الأرقام بالريال.</p>
+</header>
+<div class="legend">
+  <span class="l-r">استلام كامل</span>
+  <span class="l-h">نصف استلام</span>
+  <span class="l-o">الشهر تجاوز القدرة</span>
+</div>
+<div class="wrap">
+  <table id="grid"></table>
+</div>
+<div class="note">الصف الأخير: قدرة الشهر (مجموع الاشتراكات) ومجموع الاستلامات فيه. اللون الأحمر يعني أن الاستلامات تجاوزت القدرة.</div>
+<script>
+const members = [
+["عضو تجريبي 17",250],["عضو تجريبي 38",250],["عضو تجريبي 13",240],["عضو تجريبي 34",240],
+["عضو تجريبي 09",230],["عضو تجريبي 30",230],["عضو تجريبي 05",220],["عضو تجريبي 26",220],
+["عضو تجريبي 47",220],["عضو تجريبي 01",210],["عضو تجريبي 22",210],["عضو تجريبي 43",210],
+["عضو تجريبي 18",200],["عضو تجريبي 39",200],["عضو تجريبي 14",190],["عضو تجريبي 35",190],
+["عضو تجريبي 10",180],["عضو تجريبي 31",180],["عضو تجريبي 06",170],["عضو تجريبي 27",170],
+["عضو تجريبي 48",170],["عضو تجريبي 02",160],["عضو تجريبي 23",160],["عضو تجريبي 44",160],
+["عضو تجريبي 19",150],["عضو تجريبي 40",150],["عضو تجريبي 15",140],["عضو تجريبي 36",140],
+["عضو تجريبي 11",130],["عضو تجريبي 32",130],["عضو تجريبي 07",120],["عضو تجريبي 28",120],
+["عضو تجريبي 49",120],["عضو تجريبي 03",110],["عضو تجريبي 24",110],["عضو تجريبي 45",110],
+["عضو تجريبي 20",100],["عضو تجريبي 41",100],["عضو تجريبي 16",90],["عضو تجريبي 37",90],
+["عضو تجريبي 12",80],["عضو تجريبي 33",80],["عضو تجريبي 08",70],["عضو تجريبي 29",70],
+["عضو تجريبي 50",70],["عضو تجريبي 04",60],["عضو تجريبي 25",60],["عضو تجريبي 46",60],
+["عضو تجريبي 21",50],["عضو تجريبي 42",50]
+];
+const MONTHS = 12;
+const monthNames = ["يونيو 26","يوليو 26","أغسطس 26","سبتمبر 26","أكتوبر 26","نوفمبر 26","ديسمبر 26","يناير 27","فبراير 27","مارس 27","أبريل 27","مايو 27"];
+const fmt = n => n.toLocaleString("en-US");
+
+// توزيع تجريبي: كل عضو نصفان، في شهرين متقابلين (الأول والأخير، الثاني والذي قبله...)
+const receipts = []; // {member, month, amount, kind}
+members.forEach(([name, sub], i) => {
+  const E = sub * MONTHS, half = E / 2;
+  const m1 = (i % MONTHS) + 1, m2 = MONTHS - (i % MONTHS);
+  receipts.push({ member: name, month: m1, amount: half, kind: 'half' });
+  receipts.push({ member: name, month: m2, amount: half, kind: 'half' });
+});
+
+const capacity = Array(MONTHS + 1).fill(0);
+members.forEach(([, sub]) => { for (let m = 1; m <= MONTHS; m++) capacity[m] += sub; });
+
+const byMemberMonth = {};
+receipts.forEach(r => { byMemberMonth[r.member + '|' + r.month] = (byMemberMonth[r.member + '|' + r.month] || 0) + r.amount; });
+const totals = Array(MONTHS + 1).fill(0);
+receipts.forEach(r => totals[r.month] += r.amount);
+
+let head = '<thead><tr><th style="text-align:right">العضو</th><th>الاشتراك</th><th>الاستحقاق</th>' +
+  Array.from({length: MONTHS}, (_, i) => `<th>${monthNames[i]}</th>`).join('') + '</tr></thead>';
+let body = '<tbody>' + members.map(([name, sub]) => {
+  const cells = Array.from({length: MONTHS}, (_, i) => {
+    const v = byMemberMonth[name + '|' + (i + 1)];
+    if (!v) return '<td></td>';
+    const isHalf = v < sub * MONTHS;
+    return `<td class="${isHalf ? 'cell-h' : 'cell-r'}">${fmt(v)}</td>`;
+  }).join('');
+  return `<tr><th>${name}</th><td>${fmt(sub)}</td><td>${fmt(sub * MONTHS)}</td>${cells}</tr>`;
+}).join('') + '</tbody>';
+let foot = '<tfoot><tr><th style="text-align:right">القدرة (مجموع الاشتراكات)</th><td></td><td></td>' +
+  Array.from({length: MONTHS}, (_, i) => `<td>${fmt(capacity[i + 1])}</td>`).join('') + '</tr>' +
+  '<tr><th style="text-align:right">مجموع الاستلامات في الشهر</th><td></td><td></td>' +
+  Array.from({length: MONTHS}, (_, i) => {
+    const t = totals[i + 1], over = t > capacity[i + 1];
+    return `<td class="${over ? 'over' : ''}">${fmt(t)}</td>`;
+  }).join('') + '</tr></tfoot>';
+document.getElementById('grid').innerHTML = head + body + foot;
+</script>
+</body>
+</html>
