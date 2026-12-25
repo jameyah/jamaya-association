@@ -412,24 +412,38 @@ async function copyWa(){
 function renderSchedule(){
   const box=document.getElementById('p-schedule');
   if(S.cur.distribution_mode!=='pyramid'){ box.innerHTML='<div class="card muted">جدول نمط الأسهم لم يُبنَ بعد.</div>'; return; }
-  const M=curM(), start=S.cur.start_month||'2022-10-01';
+  const M=curM(), H=Math.floor(M/2), start=S.cur.start_month||'2022-10-01';
   const plan=curPlan(), cell=plan.cell, cap=plan.C;
-  let h='<div class="card"><div class="legend"><span class="in">خانة استلام</span><span class="cap">القدرة الشهرية</span><span class="total">المجموع</span><span class="bad">خطأ في التوزيع</span></div>';
-  h+='<div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الإسم</th><th>الاشتراك</th>';
+  // إجماليات كل عضو تظهر قرب الاسم (في بداية الجدول) حتى لا تختفي في آخر الجدول
+  const tot={};
+  S.members.forEach(m=>{ tot[m.id]={first:0,second:0,all:0}; });
+  for(let i=1;i<=M;i++){
+    for(const [id,v] of Object.entries(cell[i]||{})){
+      if(!tot[id]) continue;
+      tot[id].all+=v;
+      if(i<=H) tot[id].first+=v; else tot[id].second+=v;
+    }
+  }
+  let h='<div class="card"><div class="legend"><span class="in">خانة استلام</span><span class="cap">القدرة الشهرية</span><span class="total">الإجماليات</span><span class="bad">خطأ في التوزيع</span></div>';
+  h+='<div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الإسم</th><th>الاشتراك</th><th>الاستحقاق</th><th>إجمالي الاستلام</th><th>الاستلام الأول</th><th>الاستلام الثاني</th>';
   for(let i=0;i<M;i++) h+=`<th>${monthLabel(start,i)}</th>`;
-  h+='<th>المستحق</th></tr></thead><tbody>';
+  h+='</tr></thead><tbody>';
   S.members.forEach((m,idx)=>{
-    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${fmt(m.subscription)}</td>`;
+    const t=tot[m.id]||{first:0,second:0,all:0};
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${fmt(m.subscription)}</td>
+      <td class="total">${fmt(Number(m.subscription||0)*M)}</td>
+      <td class="total">${fmt(t.all)}</td><td class="total">${fmt(t.first)}</td><td class="total">${fmt(t.second)}</td>`;
     for(let i=1;i<=M;i++){ const v=(cell[i]&&cell[i][m.id])||0; h+=`<td class="in">${v?fmt(v):''}</td>`; }
-    h+=`<td class="total">${fmt(Number(m.subscription||0)*M)}</td></tr>`;
+    h+='</tr>';
   });
-  h+=`<tr><td class="c1"></td><td class="c2"><b>القدرة الشهرية</b></td><td class="cap">${fmt(cap)}</td>`;
+  const sumAll=Object.values(tot).reduce((a,t)=>a+t.all,0);
+  h+=`<tr><td class="c1"></td><td class="c2"><b>القدرة الشهرية</b></td><td class="cap">${fmt(cap)}</td><td class="cap">${fmt(cap*M)}</td><td class="cap">${fmt(sumAll)}</td><td></td><td></td>`;
   for(let i=0;i<M;i++) h+=`<td class="cap">${fmt(cap)}</td>`;
-  h+=`<td class="cap">${fmt(cap*M)}</td></tr>`;
-  h+='<tr><td class="c1"></td><td class="c2"><b>المستلم في الشهر</b></td><td></td>';
+  h+='</tr>';
+  h+='<tr><td class="c1"></td><td class="c2"><b>المستلم في الشهر</b></td><td></td><td></td><td></td><td></td><td></td>';
   let all=0;
   for(let i=1;i<=M;i++){ const t=Object.values(cell[i]||{}).reduce((a,b)=>a+b,0); all+=t; h+=`<td class="${t!==cap?'bad':'cap'}">${fmt(t)}</td>`; }
-  h+=`<td class="total">${fmt(all)}</td></tr></tbody></table></div></div>`;
+  h+='</tr></tbody></table></div></div>';
   h+=`<div class="muted">${all===cap*M?'كل المستحقات موزعة بالكامل ولا يبقى مبلغ.':'تحذير: التوزيع لا يطابق المستحق.'}</div>`;
   box.innerHTML=h;
 }
