@@ -17,6 +17,9 @@ async function sha(text: string): Promise<string> {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 const normCode = (c: string) => String(c || "").trim().toUpperCase();
+function decodeB64(s: string): Uint8Array | null {
+  try { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); } catch { return null; }
+}
 
 async function accountView(acc: any) {
   const { data: snap } = await sb.from("access_snapshots").select("data,updated_at").eq("access_id", acc.id).maybeSingle();
@@ -46,12 +49,21 @@ Deno.serve(async (req) => {
   if (!acc) return json({ error: "no_access" }, 404);
   // البوابة للأعضاء فقط. الضامن ليس له حساب ولا يدخل البوابة.
   if (acc.role !== "member") return json({ error: "no_access" }, 404);
-  if ((await sha(normCode(code))) !== acc.code_hash) return json({ error: "bad_code" }, 401);
+  // قفل مؤقت بعد 5 محاولات خاطئة متتالية لمدة 15 دقيقة
+  const { data: fail } = await sb.from("access_login_failures").select("fails,locked_until").eq("access_id", acc.id).maybeSingle();
+  if (fail?.locked_until && new Date(fail.locked_until).getTime() > Date.now()) return json({ error: "locked" }, 429);
+  if ((await sha(normCode(code))) !== acc.code_hash) {
+    const n = (fail?.fails ?? 0) + 1;
+    const lock = n >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
+    await sb.from("access_login_failures").upsert({ access_id: acc.id, fails: lock ? 0 : n, locked_until: lock });
+    return json({ error: "bad_code" }, 401);
+  }
+  if (fail) await sb.from("access_login_failures").delete().eq("access_id", acc.id);
 
   // أول دخول بالرمز المؤقت: لا يُعرض شيء قبل تغيير الرمز
   if (action === "set_code") {
     const nc = normCode(body.new_code);
-    if (nc.length < 6 || nc === normCode(code)) return json({ error: "weak_code" }, 400);
+    if (nc.length < 8 || nc === normCode(code)) return json({ error: "weak_code" }, 400);
     await sb.from("access_accounts").update({ code_hash: await sha(nc), must_change: false, last_login_at: new Date().toISOString() }).eq("id", acc.id);
     return json(await accountView({ ...acc, must_change: false }));
   }
@@ -71,7 +83,8 @@ Deno.serve(async (req) => {
       .eq("member_id", acc.member_id).eq("status", "draft").order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (!draft) return json({ error: "no_draft" }, 404);
     if ((await sha(draft.content)) !== draft.content_hash) return json({ error: "hash_mismatch" }, 409);
-    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    const bytes = decodeB64(png);
+    if (!bytes) return json({ error: "bad_signature" }, 400);
     const path = `${acc.association_id}/${acc.member_id}/member-sign-${Date.now()}.png`;
     const up = await sb.storage.from("member-docs").upload(path, bytes, { contentType: "image/png" });
     if (up.error) return json({ error: "upload_failed" }, 500);
@@ -97,7 +110,8 @@ Deno.serve(async (req) => {
     if (!ext[type]) return json({ error: "bad_file_type" }, 400);
     const b64 = String(body.file_base64 || "").replace(/^data:[^;]+;base64,/, "");
     if (b64.length < 100) return json({ error: "no_file" }, 400);
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bytes = decodeB64(b64);
+    if (!bytes) return json({ error: "bad_file" }, 400);
     if (bytes.length > 4 * 1024 * 1024) return json({ error: "file_too_big" }, 413);
     const path = `${acc.association_id}/${acc.member_id}/${Date.now()}.${ext[type]}`;
     const up = await sb.storage.from("receipts").upload(path, bytes, { contentType: type });
