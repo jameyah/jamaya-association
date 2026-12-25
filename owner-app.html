@@ -3,432 +3,477 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>لوحة المالك: الجمعيات</title>
+<title>لوحة المالك · الجمعيات</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-  :root{--g:#1f6f54;--bg:#f4f6f5;--ink:#1d2b25;--mut:#5c6b64;--line:#c9d3cd}
+  :root{--g:#1f6f54;--g2:#e6efea;--bg:#f4f6f5;--ink:#1d2b25;--mut:#5c6b64;--line:#c9d3cd;--gold:#f3e7c9;--cap:#dbeee5}
   *{box-sizing:border-box}
-  body{font-family:system-ui,Tahoma,sans-serif;margin:0;background:var(--bg);color:var(--ink);font-size:16px}
-  header{background:var(--g);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
-  header h1{font-size:18px;margin:0}
-  main{padding:12px;max-width:1400px;margin:auto}
-  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
-  label{display:block;color:var(--mut);font-size:13px;margin:8px 0 4px}
-  input,select{font-size:15px;padding:7px;border:1px solid #b5c3bb;border-radius:6px}
-  button{font-size:15px;padding:8px 14px;border:0;border-radius:8px;background:var(--g);color:#fff;cursor:pointer}
-  button.sec{background:#e6efea;color:var(--g)}
+  body{font-family:system-ui,Tahoma,sans-serif;margin:0;background:var(--bg);color:var(--ink);font-size:15px}
+  .layout{display:flex;min-height:100vh}
+  aside{width:230px;background:var(--g);color:#fff;padding:14px 10px;display:flex;flex-direction:column;gap:6px;position:sticky;top:0;height:100vh}
+  aside .brand{font-size:18px;font-weight:bold;padding:6px 8px 14px}
+  .nav{display:flex;align-items:center;gap:10px;background:transparent;color:#fff;border:0;border-radius:8px;padding:10px;font-size:15px;cursor:pointer;text-align:right;width:100%}
+  .nav:hover{background:rgba(255,255,255,.12)}
+  .nav.on{background:#fff;color:var(--g);font-weight:bold}
+  .nav i{font-size:20px}
+  .nav.bottom{margin-top:auto}
+  main{flex:1;padding:16px;min-width:0}
+  .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap}
+  .top h1{font-size:20px;margin:0}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .acard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px}
+  .acard .big{font-size:17px;font-weight:bold}
+  .acard .kpi{display:flex;gap:8px;flex-wrap:wrap;color:var(--mut);font-size:13px}
+  .acard .kpi span{background:var(--g2);color:var(--g);padding:3px 8px;border-radius:20px}
+  label{display:block;color:var(--mut);font-size:13px;margin:6px 0 4px}
+  input,select,textarea{font-size:14px;padding:7px;border:1px solid #b5c3bb;border-radius:6px;font-family:inherit}
+  button{font-size:14px;padding:8px 12px;border:0;border-radius:8px;background:var(--g);color:#fff;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+  button.sec{background:var(--g2);color:var(--g)}
+  button.warn{background:#fbe6e3;color:#7a1d12}
   .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .assoc{display:flex;justify-content:space-between;align-items:center;gap:10px}
   .muted{color:var(--mut);font-size:13px}
-  .hidden{display:none}
+  .hidden{display:none!important}
   .msg{padding:8px;border-radius:6px;margin-top:8px;display:none;font-size:14px}
   .ok{background:#e4f5ea;color:#17532f}.err{background:#fbe6e3;color:#7a1d12}
-
-  /* شكل الإكسل */
-  .sheet{overflow:auto;max-height:70vh;border:1px solid #9aa8a1;background:#fff}
+  .sheet{overflow:auto;max-height:68vh;border:1px solid #9aa8a1;background:#fff}
   table.xl{border-collapse:collapse;font-size:12px;white-space:nowrap;font-family:Tahoma,Arial,sans-serif}
-  table.xl th,table.xl td{border:1px solid #c7d0cb;padding:3px 5px;text-align:center;min-width:52px;height:24px}
+  table.xl th,table.xl td{border:1px solid #c7d0cb;padding:4px 6px;text-align:center;min-width:52px;height:26px}
   table.xl thead th{background:#dfe9e4;position:sticky;top:0;z-index:3;font-weight:bold}
   table.xl .c1{position:sticky;right:0;background:#f1f5f3;z-index:2;min-width:44px}
-  table.xl .c2{position:sticky;right:44px;background:#f1f5f3;z-index:2;min-width:210px;text-align:right}
-  table.xl .c3{position:sticky;right:254px;background:#f1f5f3;z-index:2;min-width:70px}
-  table.xl thead th.c1,table.xl thead th.c2,table.xl thead th.c3{z-index:4}
+  table.xl .c2{position:sticky;right:44px;background:#f1f5f3;z-index:2;min-width:200px;text-align:right}
+  table.xl thead th.c1,table.xl thead th.c2{z-index:4}
   table.xl td.in{background:#fffdf5}
-  table.xl td.total{background:#f3e7c9;font-weight:bold}
-  table.xl td.cap{background:#dbeee5;font-weight:bold}
+  table.xl td.total{background:var(--gold);font-weight:bold}
+  table.xl td.cap{background:var(--cap);font-weight:bold}
   table.xl td.bad{background:#ffb4b4;color:#7a0000;font-weight:bold}
-  table.xl td.paid{background:#cfe9d6}
   table.xl input.sub{width:70px;border:0;background:transparent;text-align:center;font-size:12px;padding:0}
   table.xl input.sub:focus{outline:2px solid var(--g);background:#fff}
-  .tabs{margin:8px 0 12px;gap:6px}
-  button.tab{background:#e6efea;color:var(--g)}
-  button.tab.on{background:var(--g);color:#fff}
-  .legend{font-size:12px;color:var(--mut);margin:6px 0}
-  .legend span{display:inline-block;padding:2px 6px;margin-left:6px;border:1px solid #c7d0cb}
+  .legend{font-size:12px;color:var(--mut);margin:6px 0;display:flex;gap:6px;flex-wrap:wrap}
+  .legend span{padding:2px 8px;border:1px solid #c7d0cb}
+  .pill{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px}
+  .p-ok{background:#cfe9d6;color:#17532f}.p-wait{background:#fff1c2;color:#7a5a00}.p-no{background:#fbe6e3;color:#7a1d12}
+  .login{max-width:420px;margin:60px auto}
+  .hint{font-size:12px;color:var(--mut)}
+  @media (max-width:760px){aside{width:64px;padding:8px 4px}aside .brand,.nav span{display:none}.nav{justify-content:center}}
 </style>
 </head>
 <body>
-<header>
-  <h1>لوحة المالك</h1>
-  <button class="sec hidden" id="btnOut" onclick="logout()">خروج</button>
-</header>
-<main>
 
-  <section id="loginBox" class="card">
-    <h2 style="margin-top:0">تسجيل الدخول</h2>
+<div id="loginBox" class="login hidden">
+  <div class="card">
+    <h2 style="margin-top:0"><i class="ti ti-lock"></i> تسجيل دخول المالك</h2>
     <label>البريد الإلكتروني</label>
     <input id="email" type="email" autocomplete="username" value="adamnet98221@gmail.com" style="width:100%">
     <label>كلمة السر (تكتبها أنت)</label>
     <input id="pass" type="password" autocomplete="current-password" style="width:100%">
-    <div class="row" style="margin-top:10px"><button onclick="login()">دخول</button></div>
+    <div class="row" style="margin-top:12px"><button onclick="login()"><i class="ti ti-login"></i> دخول</button></div>
     <div id="loginMsg" class="msg"></div>
-  </section>
+  </div>
+</div>
 
-  <section id="listBox" class="hidden">
-    <h2>جمعياتي</h2>
-    <div id="assocList"></div>
-    <div id="listMsg" class="msg"></div>
-  </section>
+<div id="appBox" class="layout hidden">
+  <aside>
+    <div class="brand">لوحة المالك</div>
+    <button class="nav" data-page="assocs" onclick="go('assocs')"><i class="ti ti-building-bank"></i><span>جمعياتي</span></button>
+    <button class="nav" data-page="members" onclick="go('members')"><i class="ti ti-users"></i><span>الأعضاء وبياناتهم</span></button>
+    <button class="nav" data-page="subs" onclick="go('subs')"><i class="ti ti-coins"></i><span>الاشتراكات والاستلامات</span></button>
+    <button class="nav" data-page="collect" onclick="go('collect')"><i class="ti ti-cash"></i><span>الأقساط والتحصيل</span></button>
+    <button class="nav" data-page="schedule" onclick="go('schedule')"><i class="ti ti-table"></i><span>الجدول الكامل</span></button>
+    <button class="nav" data-page="settings" onclick="go('settings')"><i class="ti ti-settings"></i><span>إعدادات الجمعية</span></button>
+    <button class="nav bottom" onclick="logout()"><i class="ti ti-logout"></i><span>خروج</span></button>
+  </aside>
 
-  <section id="assocBox" class="hidden">
-    <div class="row"><button class="sec" onclick="backToList()">رجوع للقائمة</button></div>
-    <div class="card" style="margin-top:8px">
-      <div id="aTitle" style="font-size:18px;font-weight:bold"></div>
-      <div class="muted" id="aMeta"></div>
-    </div>
-
-    <nav class="row tabs">
-      <button class="tab on" data-pane="grid" onclick="showPane('grid')">الجدول</button>
-      <button class="tab" data-pane="pay" onclick="showPane('pay')">الدفعات</button>
-      <button class="tab" data-pane="collect" onclick="showPane('collect')">التحصيل الشهري</button>
-      <button class="tab" data-pane="settings" onclick="showPane('settings')">الإعدادات</button>
-    </nav>
-
-    <div class="card pane" data-pane="settings" style="display:none">
-      <h3 style="margin:0 0 6px">إعدادات الجمعية</h3>
+  <main>
+    <div class="top">
+      <h1 id="pageTitle">جمعياتي</h1>
       <div class="row">
-        <div><label>اسم الجمعية</label><input id="sName"></div>
-        <div><label>يوم الاستحقاق</label><input id="sDue" type="number" min="1" max="28" style="width:90px"></div>
-        <div><label>التذكير قبل (أيام)</label><input id="sRemind" type="number" min="0" max="30" style="width:90px"></div>
-        <div><label>"لا أستطيع الدفع"</label>
-          <select id="sUnable"><option value="true">مسموح</option><option value="false">غير مسموح</option></select></div>
-        <div style="align-self:flex-end"><button onclick="saveSettings()">حفظ الإعدادات</button></div>
+        <span class="muted" id="curLabel"></span>
+        <span class="hint" id="demoTag"></span>
       </div>
-      <div id="setMsg" class="msg"></div>
     </div>
 
-    <div class="card pane" data-pane="grid">
-      <h3 style="margin:0 0 6px">جدول الجمعية (شكل الإكسل)</h3>
-      <div class="legend">
-        <span class="in">خانة قابلة للكتابة</span>
-        <span class="paid">مدفوع</span>
-        <span class="cap">القدرة الشهرية</span>
-        <span class="total">المجموع</span>
-        <span class="bad">تجاوز القدرة</span>
-      </div>
-      <div class="sheet"><table class="xl" id="grid"></table></div>
-      <div id="memMsg" class="msg"></div>
-    </div>
-
-    <div class="card pane" data-pane="pay" style="display:none">
-      <h3 style="margin:0 0 6px">الدفعات المستلمة من الأعضاء</h3>
-      <div class="muted">بانتظار التأكيد أولا. عند التأكيد يُسجل القسط في الجدول الشهري تلقائيا.</div>
-      <div class="sheet" style="margin-top:8px"><table class="xl" id="payTable"></table></div>
-      <div id="payMsg" class="msg"></div>
-    </div>
-
-    <div class="card pane" data-pane="collect" style="display:none">
-      <h3 style="margin:0 0 6px">التحصيل الشهري</h3>
-      <div class="row">
-        <div><label>الشهر</label><select id="collectMonth" onchange="renderCollect()"></select></div>
-      </div>
-      <div id="collectSummary" class="muted" style="margin:8px 0"></div>
-      <div class="sheet"><table class="xl" id="collectTable"></table></div>
-      <h3 style="margin:14px 0 6px">رسالة الواتساب للمجموعة</h3>
-      <div class="muted">اختر دفعة مؤكدة، ثم انسخ النص وألصقه في مجموعة الواتساب.</div>
-      <div class="row" style="margin-top:6px">
-        <select id="waPay" onchange="renderWa()" style="min-width:260px"></select>
-        <button class="sec" onclick="copyWa()">نسخ النص</button>
-      </div>
-      <textarea id="waText" rows="7" style="width:100%;margin-top:8px;font-size:15px"></textarea>
-      <div id="waMsg" class="msg"></div>
-    </div>
-  </section>
-
-</main>
+    <section class="page" id="p-assocs"></section>
+    <section class="page hidden" id="p-members"></section>
+    <section class="page hidden" id="p-subs"></section>
+    <section class="page hidden" id="p-collect"></section>
+    <section class="page hidden" id="p-schedule"></section>
+    <section class="page hidden" id="p-settings"></section>
+    <div id="pageMsg" class="msg"></div>
+  </main>
+</div>
 
 <script>
 const SB_URL = 'https://sajdslecqsptdnktdniw.supabase.co';
 const SB_KEY = 'sb_publishable_2DCiVO1FlLhrFmcUwyTvNA_v9ICS-WK';
-const sb = supabase.createClient(SB_URL, SB_KEY);
-let current = null, members = [], payments = [];
+const DEMO = new URLSearchParams(location.search).get('demo') === '1';
+const sb = DEMO ? null : supabase.createClient(SB_URL, SB_KEY);
 
-function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
-function msg(id, text, ok){ const el=document.getElementById(id); el.textContent=text; el.className='msg '+(ok?'ok':'err'); el.style.display='block'; }
+// الحالة العامة
+const S = { assocs: [], cur: null, members: [], payments: [], joined: {}, changed: {}, page: 'assocs', demo: false };
+
 const fmt = n => Math.round(Number(n||0)).toLocaleString('en-US');
-function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function monthLabel(startIso, i){
-  const d=new Date(startIso+'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth()+i);
-  return d.toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'});
-}
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const show = (el,on) => el.classList.toggle('hidden', !on);
+function say(text, ok){ const el=document.getElementById('pageMsg'); el.textContent=text; el.className='msg '+(ok?'ok':'err'); el.style.display='block'; setTimeout(()=>{el.style.display='none';},6000); }
+function monthLabel(startIso, i){ const d=new Date(startIso+'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth()+i); return d.toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'}); }
+const dateOf = iso => iso ? new Date(iso).toLocaleDateString('en-GB',{timeZone:'Asia/Muscat'}) : '—';
 
-async function login(){
-  const email=document.getElementById('email').value.trim();
-  const password=document.getElementById('pass').value;
-  const {error}=await sb.auth.signInWithPassword({email,password});
-  if(error){ msg('loginMsg','تعذر الدخول: '+error.message,false); return; }
-  document.getElementById('pass').value='';
-  await enter();
-}
-async function logout(){ await sb.auth.signOut(); location.reload(); }
-
-async function enter(){
-  show('loginBox',false); show('listBox',true); show('btnOut',true);
-  await loadList();
-}
-
-async function loadList(){
-  const {data,error}=await sb.from('associations')
-    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode')
-    .order('created_at');
-  if(error){ msg('listMsg','خطأ في تحميل الجمعيات: '+error.message,false); return; }
-  if(!data.length){ document.getElementById('assocList').innerHTML='<div class="muted">لا توجد جمعيات مرتبطة بحسابك.</div>'; return; }
-  document.getElementById('assocList').innerHTML = data.map(a=>`
-    <div class="card assoc">
-      <div>
-        <div style="font-size:17px;font-weight:bold">${esc(a.name)}</div>
-        <div class="muted">${a.months} شهرا · ${a.distribution_mode==='pyramid'?'هرمية':'دفعات'} · الرمز: ${esc(a.slug)}</div>
-      </div>
-      <button onclick='openAssoc(${JSON.stringify(a.id)})'>فتح</button>
-    </div>`).join('');
-}
-
-async function openAssoc(id){
-  const {data,error}=await sb.from('associations').select('*').eq('id',id).single();
-  if(error){ msg('listMsg','تعذر فتح الجمعية: '+error.message,false); return; }
-  current=data;
-  show('listBox',false); show('assocBox',true);
-  document.getElementById('aTitle').textContent=data.name;
-  document.getElementById('aMeta').textContent=`${data.months} شهرا · ${data.distribution_mode==='pyramid'?'هرمية':'دفعات'} · الرمز: ${data.slug}`;
-  document.getElementById('sName').value=data.name;
-  document.getElementById('sDue').value=data.due_day;
-  document.getElementById('sRemind').value=data.remind_before_days;
-  document.getElementById('sUnable').value=String(data.allow_unable);
-  await loadGrid();
-  await loadPayments();
-  showPane('grid');
-}
-
-function backToList(){ show('assocBox',false); show('listBox',true); loadList(); }
-
-async function saveSettings(){
-  const payload={
-    name:document.getElementById('sName').value.trim(),
-    due_day:Number(document.getElementById('sDue').value),
-    remind_before_days:Number(document.getElementById('sRemind').value),
-    allow_unable:document.getElementById('sUnable').value==='true'
-  };
-  const {error}=await sb.from('associations').update(payload).eq('id',current.id);
-  if(error){ msg('setMsg','لم يُحفظ: '+error.message,false); return; }
-  current={...current,...payload};
-  document.getElementById('aTitle').textContent=payload.name;
-  msg('setMsg','تم حفظ الإعدادات.',true);
-}
-
-async function loadGrid(){
-  const {data,error}=await sb.from('members')
-    .select('id,name,phone,subscription,active')
-    .eq('association_id',current.id)
-    .order('subscription',{ascending:false}).order('name');
-  if(error){ msg('memMsg','خطأ في تحميل الأعضاء: '+error.message,false); return; }
-  members=data;
-  renderGrid();
-}
-
-// Pyramid engine: the app computes every receipt from the subscriptions alone.
-// Receivers in list order; first halves fill months 1..H in order,
-// second halves fill months H+1..M in reverse order (first receiver's second half is last).
-// Each month can pay at most the capacity C (sum of subscriptions); extra spills to the next month.
+// ---------- محرك الهرم: يحسب كل الاستلامات من الاشتراكات وحدها ----------
+// الأعضاء بترتيبهم؛ النصف الأول يملأ الأشهر 1..H بالترتيب، والنصف الثاني يملأ H+1..M معكوسا.
+// كل شهر يستلم حتى قدرته C (مجموع الاشتراكات)، والفائض يرحل للشهر التالي.
 function computePyramid(list, M){
-  const H=Math.floor(M/2);
-  const C=list.reduce((t,m)=>t+Number(m.subscription||0),0);
-  const cell={};            // month index (1-based) -> { memberId: amount }
-  if(C<=0 || H<1) return {cell, C};
+  const H=Math.floor(M/2), C=list.reduce((t,m)=>t+Number(m.subscription||0),0);
+  const cell={};
+  if(C<=0 || H<1) return {cell, C, H};
   const fill=(demands, months)=>{
     let mi=0, cap=C;
     for(const d of demands){
       let amt=d.amt;
       while(amt>0){
-        const take=Math.min(amt,cap);
-        const k=months[mi];
-        cell[k]=cell[k]||{};
-        cell[k][d.id]=(cell[k][d.id]||0)+take;
+        const take=Math.min(amt,cap), k=months[mi];
+        cell[k]=cell[k]||{}; cell[k][d.id]=(cell[k][d.id]||0)+take;
         amt-=take; cap-=take;
         if(cap===0){ mi++; cap=C; }
       }
     }
   };
   const first=list.map(m=>({id:m.id, amt:Number(m.subscription||0)*H}));
-  const second=[...first].reverse();
   fill(first, Array.from({length:H},(_,i)=>i+1));
-  fill(second, Array.from({length:H},(_,i)=>H+i+1));
-  return {cell, C};
+  fill([...first].reverse(), Array.from({length:H},(_,i)=>H+i+1));
+  return {cell, C, H};
 }
 
-function renderGrid(){
-  const M=current.months||60, start=current.start_month||'2022-10-01';
-  const cap=members.reduce((t,m)=>t+Number(m.subscription||0),0);
-  const {cell}=computePyramid(members, M);
-  let h='<thead><tr><th class="c1">NO</th><th class="c2">الإسم</th><th class="c3">الاشتراك</th>';
-  for(let i=0;i<M;i++) h+=`<th>${monthLabel(start,i)}</th>`;
-  h+='<th>المستحق</th><th>النصف الأول</th><th>النصف الثاني</th></tr></thead><tbody>';
-  members.forEach((m,idx)=>{
-    const sub=Number(m.subscription||0), due=sub*M, half=due/2;
-    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td>`;
-    h+=`<td class="c3"><input class="sub" id="sub_${m.id}" type="number" min="0" value="${sub}" onchange="saveSub('${m.id}')"></td>`;
-    for(let i=1;i<=M;i++){
-      const v=(cell[i]&&cell[i][m.id])||0;
-      h+=`<td class="in">${v?fmt(v):''}</td>`;
-    }
-    h+=`<td class="total">${fmt(due)}</td><td class="total">${fmt(half)}</td><td class="total">${fmt(half)}</td></tr>`;
-  });
-  h+='<tr><td class="c1"></td><td class="c2"><b>القدرة الشهرية (مجموع الاشتراكات)</b></td><td class="c3 cap">'+fmt(cap)+'</td>';
-  for(let i=0;i<M;i++) h+=`<td class="cap">${fmt(cap)}</td>`;
-  h+=`<td class="cap">${fmt(cap*M)}</td><td></td><td></td></tr>`;
-  h+='<tr><td class="c1"></td><td class="c2"><b>المستلم في الشهر</b></td><td class="c3"></td>';
-  let paidAll=0;
+// استلامات كل عضو: قائمة (شهر، مبلغ) مرتبة
+function receiptsOf(cell, M){
+  const out={};
   for(let i=1;i<=M;i++){
-    const t=Object.values(cell[i]||{}).reduce((a,b)=>a+b,0);
-    paidAll+=t;
-    h+=`<td class="cap${t!==cap?' bad':''}">${fmt(t)}</td>`;
+    for(const [id,v] of Object.entries(cell[i]||{})){
+      (out[id]=out[id]||[]).push({month:i, amount:v});
+    }
   }
-  h+=`<td class="cap">${fmt(paidAll)}</td><td></td><td></td></tr>`;
-  h+='</tbody>';
-  document.getElementById('grid').innerHTML=h;
-  const ok=paidAll===cap*M;
-  msg('memMsg',`عدد الأعضاء: ${members.length} · مجموع الاشتراكات الشهرية: ${fmt(cap)} ريال · مجموع المستحقات: ${fmt(cap*M)} ريال · `+(ok?'كل المستحقات موزعة بالكامل':'تحذير: التوزيع لا يطابق المستحق'),ok);
+  return out;
 }
 
-async function saveSub(memberId){
-  const v=Number(document.getElementById('sub_'+memberId).value);
-  if(!(v>=0)){ msg('memMsg','القيمة غير صحيحة.',false); return; }
-  const {error}=await sb.from('members').update({subscription:v}).eq('id',memberId);
-  if(error){ msg('memMsg','لم يُحفظ: '+error.message,false); return; }
-  await loadGrid();
+// ---------- تحميل البيانات ----------
+async function loadAssocs(){
+  if(DEMO){ S.assocs=[DEMO_ASSOC]; return; }
+  const {data,error}=await sb.from('associations')
+    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at')
+    .order('created_at');
+  if(error){ say('تعذر تحميل الجمعيات: '+error.message,false); return; }
+  S.assocs=data||[];
 }
 
-// ---------- تبويبات ----------
-function showPane(name){
-  document.querySelectorAll('.pane').forEach(el=>{ el.style.display = el.dataset.pane===name ? '' : 'none'; });
-  document.querySelectorAll('button.tab').forEach(b=>b.classList.toggle('on', b.dataset.pane===name));
+async function loadCurrent(){
+  if(!S.cur) return;
+  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; return; }
+  const id=S.cur.id;
+  const [mRes,pRes,aRes]=await Promise.all([
+    sb.from('members').select('id,name,phone,subscription,active,created_at').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
+    sb.from('payments').select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at').eq('association_id',id).order('submitted_at',{ascending:false,nullsFirst:false}),
+    sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false})
+  ]);
+  if(mRes.error){ say('تعذر تحميل الأعضاء: '+mRes.error.message,false); return; }
+  S.members=mRes.data||[];
+  S.payments=pRes.data||[];
+  S.joined={}; S.changed={};
+  S.members.forEach(m=>{ S.joined[m.id]=m.created_at; });
+  (aRes.data||[]).forEach(r=>{ if(!S.changed[r.row_id]) S.changed[r.row_id]=r.created_at; });
 }
 
-// ---------- الدفعات ----------
-function memberName(id){ const m=members.find(x=>x.id===id); return m?m.name:'(عضو محذوف)'; }
+function memberName(id){ const m=S.members.find(x=>x.id===id); return m?m.name:'(عضو محذوف)'; }
 function receiptNo(p){ return 'R-'+String(p.id).slice(0,8).toUpperCase(); }
+function curM(){ return S.cur.months||60; }
+function curPlan(){ const M=curM(); return computePyramid(S.members, M); }
 
-async function loadPayments(){
-  const {data,error}=await sb.from('payments')
-    .select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at')
-    .eq('association_id',current.id)
-    .order('submitted_at',{ascending:false,nullsFirst:false});
-  if(error){ msg('payMsg','خطأ في تحميل الدفعات: '+error.message,false); return; }
-  payments=data||[];
-  renderPayments();
-  fillMonthSelect();
-  renderCollect();
-  fillWaSelect();
+// ---------- التنقل ----------
+const PAGES = {
+  assocs:['جمعياتي', renderAssocs],
+  members:['الأعضاء وبياناتهم', renderMembers],
+  subs:['الاشتراكات والاستلامات', renderSubs],
+  collect:['الأقساط والتحصيل', renderCollect],
+  schedule:['الجدول الكامل', renderSchedule],
+  settings:['إعدادات الجمعية', renderSettings]
+};
+
+async function go(page){
+  if(page!=='assocs' && !S.cur){ say('اختر جمعية أولا من صفحة "جمعياتي".', false); page='assocs'; }
+  S.page=page;
+  document.querySelectorAll('.nav[data-page]').forEach(b=>b.classList.toggle('on', b.dataset.page===page));
+  document.querySelectorAll('.page').forEach(s=>show(s, s.id==='p-'+page));
+  document.getElementById('pageTitle').textContent=PAGES[page][0];
+  document.getElementById('curLabel').textContent = S.cur ? 'الجمعية: '+S.cur.name : '';
+  document.getElementById('demoTag').textContent = DEMO ? 'وضع العرض: بيانات وهمية، لا تُحفظ' : '';
+  if(page!=='assocs') await loadCurrent();
+  PAGES[page][1]();
 }
 
-function renderPayments(){
-  const st={pending:'بانتظار التأكيد',confirmed:'مؤكد',rejected:'مرفوض',unable:'لا أستطيع الدفع'};
-  let h='<thead><tr><th>رقم الإيصال</th><th class="c2">الاسم</th><th>الشهر</th><th>المبلغ</th><th>المبلغ المقروء</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>';
-  if(!payments.length) h+='<tr><td colspan="7">لا توجد دفعات بعد.</td></tr>';
-  payments.forEach(p=>{
-    const pending=p.status==='pending';
-    h+=`<tr>
-      <td>${receiptNo(p)}</td>
-      <td class="c2">${esc(memberName(p.member_id))}</td>
-      <td>${p.month_index}</td>
-      <td>${fmt(p.amount||0)}</td>
-      <td>${p.ocr_amount!=null?fmt(p.ocr_amount):'—'}</td>
-      <td>${st[p.status]||p.status}</td>
-      <td>${pending
-        ? `<button onclick="decide('${p.id}','confirmed')">تأكيد</button> <button class="sec" onclick="decide('${p.id}','rejected')">رفض</button>`
-        : (p.status==='confirmed'?'<span class="muted">تم التأكيد</span>':'')}</td>
-    </tr>`;
+async function openAssoc(id){
+  S.cur=S.assocs.find(a=>a.id===id)||null;
+  await go('members');
+}
+
+function logout(){
+  if(DEMO){ location.search=''; return; }
+  sb.auth.signOut().then(()=>location.reload());
+}
+
+// ---------- الدخول ----------
+async function login(){
+  const email=document.getElementById('email').value.trim();
+  const password=document.getElementById('pass').value;
+  const {error}=await sb.auth.signInWithPassword({email,password});
+  if(error){ const el=document.getElementById('loginMsg'); el.textContent='تعذر الدخول: '+error.message; el.className='msg err'; el.style.display='block'; return; }
+  document.getElementById('pass').value='';
+  await enter();
+}
+function startDemo(){ enter(); }
+
+async function enter(){
+  show(document.getElementById('loginBox'),false);
+  show(document.getElementById('appBox'),true);
+  await loadAssocs();
+  await go('assocs');
+}
+
+// ---------- الصفحة 1: الجمعيات ----------
+function renderAssocs(){
+  const box=document.getElementById('p-assocs');
+  if(!S.assocs.length){ box.innerHTML='<div class="card muted">لا توجد جمعيات مرتبطة بحسابك.</div>'; return; }
+  box.innerHTML='<div class="cards">'+S.assocs.map(a=>`
+    <div class="acard">
+      <div class="big"><i class="ti ti-building-bank"></i> ${esc(a.name)}</div>
+      <div class="kpi">
+        <span>${a.months} شهرا</span>
+        <span>${a.distribution_mode==='pyramid'?'هرمية':'أسهم'}</span>
+        <span>الرمز: ${esc(a.slug)}</span>
+      </div>
+      <div class="muted">بداية الجمعية: ${esc(a.start_month||'—')}</div>
+      <div class="row" style="margin-top:6px"><button onclick="openAssoc('${a.id}')"><i class="ti ti-folder-open"></i> فتح</button></div>
+    </div>`).join('')+'</div>';
+}
+
+// ---------- الصفحة 2: الأعضاء وبياناتهم ----------
+function renderMembers(){
+  const box=document.getElementById('p-members');
+  let h=`<div class="card"><div class="row muted">
+    <span><i class="ti ti-users"></i> عدد الأعضاء: ${S.members.length}</span>
+    <span>· مجموع الاشتراكات الشهرية: ${fmt(S.members.reduce((t,m)=>t+Number(m.subscription||0),0))} ريال</span>
+  </div></div>`;
+  h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الهاتف</th><th>تاريخ الانضمام</th><th>آخر تعديل</th><th>الحالة</th></tr></thead><tbody>';
+  S.members.forEach((m,idx)=>{
+    h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${esc(m.phone||'—')}</td>
+      <td>${dateOf(S.joined[m.id]||m.created_at)}</td><td>${dateOf(S.changed[m.id])}</td>
+      <td>${m.active===false?'<span class="pill p-no">غير نشط</span>':'<span class="pill p-ok">نشط</span>'}</td></tr>`;
   });
-  h+='</tbody>';
-  document.getElementById('payTable').innerHTML=h;
+  h+='</tbody></table></div></div>';
+  h+='<div class="hint">إضافة عضو وتعديل بياناته من هنا لم تُبنَ بعد.</div>';
+  box.innerHTML=h;
 }
 
-async function decide(paymentId, status){
-  const p=payments.find(x=>x.id===paymentId);
-  if(!p){ return; }
-  const payload={status, decided_at:new Date().toISOString()};
-  if(status==='confirmed' && (p.amount==null || Number(p.amount)===0)){
-    if(p.ocr_amount!=null) payload.amount=p.ocr_amount;
-  }
-  const {error}=await sb.from('payments').update(payload).eq('id',paymentId);
-  if(error){ msg('payMsg','لم يُحفظ: '+error.message,false); return; }
-  msg('payMsg', status==='confirmed'?'تم تأكيد القسط.':'تم رفض الدفعة.', true);
-  await loadPayments();
+// ---------- الصفحة 3: الاشتراكات والاستلامات ----------
+function renderSubs(){
+  const box=document.getElementById('p-subs');
+  const M=curM(), start=S.cur.start_month||'2022-10-01';
+  const plan=curPlan(), rec=receiptsOf(plan.cell, M);
+  const modeLabel=S.cur.distribution_mode==='pyramid'?'هرمي':'أسهم (لم يُبنَ بعد)';
+  let h=`<div class="card muted"><div class="row">
+    <span>نمط التوزيع: <b>${modeLabel}</b></span>
+    <span>· مدة الجمعية: ${M} شهرا</span>
+    <span>· النصف الأول: الأشهر 1 إلى ${plan.H} · النصف الثاني: الأشهر ${plan.H+1} إلى ${M}</span>
+  </div></div>`;
+  h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الاشتراك</th><th>الاستحقاق</th><th class="c2">الاستلام الأول (الشهر: المبلغ)</th><th class="c2">الاستلام الثاني (الشهر: المبلغ)</th><th>تاريخ الانضمام</th><th>آخر تعديل</th></tr></thead><tbody>';
+  S.members.forEach((m,idx)=>{
+    const r=rec[m.id]||[];
+    const f=r.filter(x=>x.month<=plan.H).map(x=>`${x.month}: ${fmt(x.amount)}`).join(' · ')||'—';
+    const s=r.filter(x=>x.month>plan.H).map(x=>`${x.month}: ${fmt(x.amount)}`).join(' · ')||'—';
+    h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)}</td>
+      <td><input class="sub" type="number" min="0" value="${Number(m.subscription||0)}" onchange="saveSub('${m.id}',this.value)"></td>
+      <td>${fmt(Number(m.subscription||0)*M)}</td>
+      <td class="c2">${f}</td><td class="c2">${s}</td>
+      <td>${dateOf(S.joined[m.id]||m.created_at)}</td><td>${dateOf(S.changed[m.id])}</td></tr>`;
+  });
+  h+='</tbody></table></div></div>';
+  box.innerHTML=h;
 }
 
-// ---------- التحصيل الشهري ----------
-function fillMonthSelect(){
-  const M=current.months||60, start=current.start_month||'2022-10-01';
-  const sel=document.getElementById('collectMonth');
-  const keep=sel.value||'1';
-  let h='';
-  for(let i=1;i<=M;i++) h+=`<option value="${i}">${i} · ${monthLabel(start,i-1)}</option>`;
-  sel.innerHTML=h;
-  sel.value=keep;
+async function saveSub(id, value){
+  const v=Number(value);
+  if(!(v>=0)){ say('قيمة الاشتراك غير صحيحة.', false); return; }
+  if(DEMO){ const m=S.members.find(x=>x.id===id); if(m) m.subscription=v; say('تم التعديل في وضع العرض، ولا يُحفظ.', true); renderSubs(); return; }
+  const {error}=await sb.from('members').update({subscription:v}).eq('id',id);
+  if(error){ say('لم يُحفظ: '+error.message, false); return; }
+  say('تم حفظ الاشتراك.', true);
+  await loadCurrent();
+  renderSubs();
 }
 
+// ---------- الصفحة 4: الأقساط والتحصيل ----------
 function renderCollect(){
-  const m=Number(document.getElementById('collectMonth').value||1);
-  const rows=members.map(x=>{
-    const ps=payments.filter(p=>p.member_id===x.id && p.month_index===m && p.kind==='subscription');
-    const conf=ps.filter(p=>p.status==='confirmed');
-    const pend=ps.filter(p=>p.status==='pending');
-    const paid=conf.reduce((t,p)=>t+Number(p.amount||0),0);
-    const state=conf.length?'مدفوع':(pend.length?'بانتظار التأكيد':(ps.some(p=>p.status==='unable')?'لا أستطيع الدفع':'لم يدفع'));
-    return {name:x.name, due:Number(x.subscription||0), paid, state};
-  });
-  const totalPaid=rows.reduce((t,r)=>t+r.paid,0);
-  const countPaid=rows.filter(r=>r.state==='مدفوع').length;
-  document.getElementById('collectSummary').textContent=
-    `مدفوع: ${countPaid} من ${rows.length} · المحصل: ${fmt(totalPaid)} ريال`;
-  let h='<thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>المستحق</th><th>المدفوع</th><th>الحالة</th></tr></thead><tbody>';
-  rows.forEach((r,idx)=>{
-    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(r.name)}</td><td>${fmt(r.due)}</td><td>${fmt(r.paid)}</td><td>${r.state}</td></tr>`;
-  });
-  h+='</tbody>';
-  document.getElementById('collectTable').innerHTML=h;
-}
+  const box=document.getElementById('p-collect');
+  const M=curM(), start=S.cur.start_month||'2022-10-01';
+  const prev=document.getElementById('collectMonth');
+  const keep=prev?Number(prev.value):1;
+  let mo='';
+  for(let i=1;i<=M;i++) mo+=`<option value="${i}" ${i===keep?'selected':''}>${i} · ${monthLabel(start,i-1)}</option>`;
 
-// ---------- الواتساب ----------
-function fillWaSelect(){
-  const sel=document.getElementById('waPay');
-  const conf=payments.filter(p=>p.status==='confirmed');
-  sel.innerHTML = conf.length
-    ? conf.map(p=>`<option value="${p.id}">${receiptNo(p)} · ${esc(memberName(p.member_id))} · شهر ${p.month_index}</option>`).join('')
-    : '<option value="">لا توجد دفعات مؤكدة بعد</option>';
+  const pend=S.payments.filter(p=>p.status==='pending');
+  const st={pending:'بانتظار التأكيد',confirmed:'مؤكد',rejected:'مرفوض',unable:'لا أستطيع الدفع'};
+  let pendHtml='<div class="sheet"><table class="xl"><thead><tr><th>رقم الإيصال</th><th class="c2">الاسم</th><th>الشهر</th><th>المبلغ المقروء</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>';
+  if(!S.payments.length) pendHtml+='<tr><td colspan="6">لا توجد دفعات بعد.</td></tr>';
+  S.payments.forEach(p=>{
+    pendHtml+=`<tr><td>${receiptNo(p)}</td><td class="c2">${esc(memberName(p.member_id))}</td><td>${p.month_index}</td>
+      <td>${p.ocr_amount!=null?fmt(p.ocr_amount):'—'}</td>
+      <td><span class="pill ${p.status==='confirmed'?'p-ok':p.status==='pending'?'p-wait':'p-no'}">${st[p.status]||p.status}</span></td>
+      <td>${p.status==='pending'?`<button onclick="decide('${p.id}','confirmed')"><i class="ti ti-check"></i> تأكيد</button> <button class="warn" onclick="decide('${p.id}','rejected')"><i class="ti ti-x"></i> رفض</button>`:''}</td></tr>`;
+  });
+  pendHtml+='</tbody></table></div>';
+
+  box.innerHTML=`
+    <div class="card">
+      <h3 style="margin:0 0 8px"><i class="ti ti-cash"></i> التحصيل الشهري بالأسماء</h3>
+      <div class="row"><div><label>الشهر</label><select id="collectMonth" onchange="renderCollectTable()">${mo}</select></div></div>
+      <div id="collectSummary" class="muted" style="margin:8px 0"></div>
+      <div class="sheet"><table class="xl" id="collectTable"></table></div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px"><i class="ti ti-receipt"></i> الدفعات (بانتظار التأكيد أولا)</h3>
+      <div class="muted">بعد التأكيد يُسجل القسط في التحصيل الشهري تلقائيا. عدد بانتظار التأكيد: ${pend.length}</div>
+      <div style="margin-top:8px">${pendHtml}</div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px"><i class="ti ti-brand-whatsapp"></i> نص رسالة المجموعة</h3>
+      <div class="muted">اختر دفعة مؤكدة، وانسخ النص وألصقه في المجموعة. الإرسال التلقائي لم يُبنَ.</div>
+      <div class="row" style="margin-top:8px">
+        <select id="waPay" onchange="renderWa()" style="min-width:300px">${waOptions()}</select>
+        <button class="sec" onclick="copyWa()"><i class="ti ti-copy"></i> نسخ النص</button>
+      </div>
+      <textarea id="waText" rows="7" style="width:100%;margin-top:8px"></textarea>
+    </div>`;
+  renderCollectTable();
   renderWa();
 }
 
+function renderCollectTable(){
+  const m=Number(document.getElementById('collectMonth').value||1);
+  const rows=S.members.map(x=>{
+    const ps=S.payments.filter(p=>p.member_id===x.id && p.month_index===m && p.kind==='subscription');
+    const conf=ps.filter(p=>p.status==='confirmed');
+    const paid=conf.reduce((t,p)=>t+Number(p.amount||0),0);
+    const state=conf.length?'مدفوع':(ps.some(p=>p.status==='pending')?'بانتظار التأكيد':(ps.some(p=>p.status==='unable')?'لا أستطيع الدفع':'لم يدفع'));
+    return {name:x.name, due:Number(x.subscription||0), paid, state};
+  });
+  const totalPaid=rows.reduce((t,r)=>t+r.paid,0);
+  document.getElementById('collectSummary').textContent=`مدفوع: ${rows.filter(r=>r.state==='مدفوع').length} من ${rows.length} · المحصل: ${fmt(totalPaid)} ريال`;
+  let h='<thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>المستحق</th><th>المدفوع</th><th>الحالة</th></tr></thead><tbody>';
+  rows.forEach((r,idx)=>{ h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(r.name)}</td><td>${fmt(r.due)}</td><td>${fmt(r.paid)}</td><td>${r.state}</td></tr>`; });
+  document.getElementById('collectTable').innerHTML=h+'</tbody>';
+}
+
+async function decide(id, status){
+  const p=S.payments.find(x=>x.id===id);
+  if(!p) return;
+  const payload={status, decided_at:new Date().toISOString()};
+  if(status==='confirmed' && (p.amount==null || Number(p.amount)===0) && p.ocr_amount!=null) payload.amount=p.ocr_amount;
+  if(DEMO){ Object.assign(p,payload); say('تم في وضع العرض، ولا يُحفظ.', true); return renderCollect(); }
+  const {error}=await sb.from('payments').update(payload).eq('id',id);
+  if(error){ say('لم يُحفظ: '+error.message, false); return; }
+  say(status==='confirmed'?'تم تأكيد القسط.':'تم رفض الدفعة.', true);
+  await loadCurrent();
+  renderCollect();
+}
+
+function waOptions(){
+  const conf=S.payments.filter(p=>p.status==='confirmed');
+  return conf.length ? conf.map(p=>`<option value="${p.id}">${receiptNo(p)} · ${esc(memberName(p.member_id))} · شهر ${p.month_index}</option>`).join('') : '<option value="">لا توجد دفعات مؤكدة بعد</option>';
+}
 function renderWa(){
-  const id=document.getElementById('waPay').value;
-  const p=payments.find(x=>x.id===id);
-  if(!p){ document.getElementById('waText').value=''; return; }
-  const date=p.decided_at?new Date(p.decided_at).toLocaleDateString('en-GB',{timeZone:'Asia/Muscat'}):'';
-  document.getElementById('waText').value =
-`تم استلام القسط ✅
-الجمعية: ${current.name}
+  const el=document.getElementById('waText'); if(!el) return;
+  const p=S.payments.find(x=>x.id===document.getElementById('waPay').value);
+  if(!p){ el.value=''; return; }
+  el.value=`تم استلام القسط ✅
+الجمعية: ${S.cur.name}
 رقم الإيصال: ${receiptNo(p)}
 الشهر: ${p.month_index}
 المبلغ: ${fmt(p.amount||0)} ريال
-التاريخ: ${date}
+التاريخ: ${dateOf(p.decided_at)}
 الاسم: ${memberName(p.member_id)}`;
 }
-
 async function copyWa(){
   const t=document.getElementById('waText').value;
-  if(!t){ msg('waMsg','لا يوجد نص للنسخ.',false); return; }
-  try{
-    await navigator.clipboard.writeText(t);
-    msg('waMsg','تم نسخ النص. ألصقه في المجموعة.',true);
-  }catch(e){
-    document.getElementById('waText').select();
-    msg('waMsg','انسخ النص يدويا (المتصفح منع النسخ التلقائي).',false);
-  }
+  if(!t){ say('لا يوجد نص للنسخ.', false); return; }
+  try{ await navigator.clipboard.writeText(t); say('تم نسخ النص. ألصقه في المجموعة.', true); }
+  catch(e){ document.getElementById('waText').select(); say('انسخ النص يدويا، فالمتصفح منع النسخ التلقائي.', false); }
 }
 
+// ---------- الصفحة 5: الجدول الكامل ----------
+function renderSchedule(){
+  const box=document.getElementById('p-schedule');
+  if(S.cur.distribution_mode!=='pyramid'){ box.innerHTML='<div class="card muted">جدول نمط الأسهم لم يُبنَ بعد.</div>'; return; }
+  const M=curM(), start=S.cur.start_month||'2022-10-01';
+  const plan=curPlan(), cell=plan.cell, cap=plan.C;
+  let h='<div class="card"><div class="legend"><span class="in">خانة استلام</span><span class="cap">القدرة الشهرية</span><span class="total">المجموع</span><span class="bad">خطأ في التوزيع</span></div>';
+  h+='<div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الإسم</th><th>الاشتراك</th>';
+  for(let i=0;i<M;i++) h+=`<th>${monthLabel(start,i)}</th>`;
+  h+='<th>المستحق</th></tr></thead><tbody>';
+  S.members.forEach((m,idx)=>{
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${fmt(m.subscription)}</td>`;
+    for(let i=1;i<=M;i++){ const v=(cell[i]&&cell[i][m.id])||0; h+=`<td class="in">${v?fmt(v):''}</td>`; }
+    h+=`<td class="total">${fmt(Number(m.subscription||0)*M)}</td></tr>`;
+  });
+  h+=`<tr><td class="c1"></td><td class="c2"><b>القدرة الشهرية</b></td><td class="cap">${fmt(cap)}</td>`;
+  for(let i=0;i<M;i++) h+=`<td class="cap">${fmt(cap)}</td>`;
+  h+=`<td class="cap">${fmt(cap*M)}</td></tr>`;
+  h+='<tr><td class="c1"></td><td class="c2"><b>المستلم في الشهر</b></td><td></td>';
+  let all=0;
+  for(let i=1;i<=M;i++){ const t=Object.values(cell[i]||{}).reduce((a,b)=>a+b,0); all+=t; h+=`<td class="${t!==cap?'bad':'cap'}">${fmt(t)}</td>`; }
+  h+=`<td class="total">${fmt(all)}</td></tr></tbody></table></div></div>`;
+  h+=`<div class="muted">${all===cap*M?'كل المستحقات موزعة بالكامل ولا يبقى مبلغ.':'تحذير: التوزيع لا يطابق المستحق.'}</div>`;
+  box.innerHTML=h;
+}
+
+// ---------- الصفحة 6: إعدادات الجمعية ----------
+function renderSettings(){
+  const box=document.getElementById('p-settings');
+  const a=S.cur;
+  box.innerHTML=`<div class="card">
+    <div class="row">
+      <div><label>اسم الجمعية</label><input id="sName" value="${esc(a.name)}"></div>
+      <div><label>يوم الاستحقاق</label><input id="sDue" type="number" min="1" max="28" value="${a.due_day}" style="width:90px"></div>
+      <div><label>التذكير قبل (أيام)</label><input id="sRemind" type="number" min="0" max="28" value="${a.remind_before_days}" style="width:90px"></div>
+      <div><label>"لا أستطيع الدفع"</label><select id="sUnable"><option value="true" ${a.allow_unable?'selected':''}>مسموح</option><option value="false" ${!a.allow_unable?'selected':''}>غير مسموح</option></select></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button onclick="saveSettings()"><i class="ti ti-device-floppy"></i> حفظ</button></div>
+  </div>`;
+}
+async function saveSettings(){
+  const payload={name:document.getElementById('sName').value.trim(), due_day:Number(document.getElementById('sDue').value), remind_before_days:Number(document.getElementById('sRemind').value), allow_unable:document.getElementById('sUnable').value==='true'};
+  if(DEMO){ Object.assign(S.cur,payload); say('تم في وضع العرض، ولا يُحفظ.', true); return; }
+  const {error}=await sb.from('associations').update(payload).eq('id',S.cur.id);
+  if(error){ say('لم يُحفظ: '+error.message, false); return; }
+  Object.assign(S.cur,payload);
+  say('تم حفظ الإعدادات.', true);
+}
+
+// ---------- وضع العرض: بيانات وهمية بالكامل ----------
+const DEMO_ASSOC = {id:'demo', slug:'demo-30', name:'جمعية تجريبية (عرض)', months:30, start_month:'2027-01-01', due_day:1, remind_before_days:3, allow_unable:true, distribution_mode:'pyramid'};
+const DEMO_NAMES = ["سعيد الراشدي","منذر الكندي","هلال المعمري","ياسر البطاشي","راشد الهنائي","طالب الحارثي","زايد الرواحي","بدر الغافري","ماجد الصوافي","حمود الجابري","سيف اليحمدي","عامر السيابي","خليفة الفارسي","ناصر البلوشي","عبدالعزيز الشبلي","فهد الزدجالي","يوسف الكلباني","صالح الريامي","حارب المقبالي","عاصم الخروصي","نبهان الرئيسي","مازن العامري","طارق البرواني","سليم الحبسي","وليد الجهوري"];
+const DEMO_SUBS = [650,600,550,500,480,450,420,400,380,350,330,300,280,250,240,220,200,180,160,150,140,120,100,80,50];
+const DEMO_MEMBERS = DEMO_NAMES.map((n,i)=>({id:'d'+(i+1), name:n, phone:'9000'+String(i+1).padStart(4,'0'), subscription:DEMO_SUBS[i], active:true, created_at:'2026-12-01T08:00:00Z'}));
+const DEMO_PAYMENTS = [
+  {id:'00000000-0000-4000-8000-000000000001', member_id:'d1', month_index:1, kind:'subscription', status:'confirmed', amount:650, ocr_amount:650, submitted_at:'2027-01-02T09:00:00Z', decided_at:'2027-01-02T10:00:00Z'},
+  {id:'00000000-0000-4000-8000-000000000002', member_id:'d2', month_index:1, kind:'subscription', status:'pending', amount:null, ocr_amount:600, submitted_at:'2027-01-03T09:00:00Z', decided_at:null}
+];
+
+// ---------- تنفيذ ----------
 (async function init(){
+  if(DEMO){ return; }
   const {data}=await sb.auth.getSession();
-  if(data.session){ await enter(); }
+  if(data.session){ await enter(); } else { show(document.getElementById('loginBox'),true); }
 })();
+if(DEMO){ window.addEventListener('DOMContentLoaded',()=>startDemo()); }
 </script>
 </body>
 </html>
