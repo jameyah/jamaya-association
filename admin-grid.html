@@ -41,6 +41,7 @@
   <table id="grid"></table>
 </div>
 <div class="note">الصف الأخير: قدرة الشهر (مجموع الاشتراكات) ومجموع الاستلامات فيه. اللون الأحمر يعني أن الاستلامات تجاوزت القدرة.</div>
+<script src="schedule.js"></script>
 <script>
 const members = [
 ["عضو تجريبي 17",250],["عضو تجريبي 38",250],["عضو تجريبي 13",240],["عضو تجريبي 34",240],
@@ -73,10 +74,14 @@ members.forEach(([name, sub], i) => {
 const capacity = Array(MONTHS + 1).fill(0);
 members.forEach(([, sub]) => { for (let m = 1; m <= MONTHS; m++) capacity[m] += sub; });
 
+// الصرف الفعلي: لا يتجاوز الشهر قدرته، والباقي يُرحَّل للشهر التالي مع المستلم الذي يليه
+const plan = allocateWithCarry(
+  receipts.slice().sort((a, b) => a.month - b.month).map(r => ({ member: r.member, amount: r.amount, month: r.month })),
+  Object.fromEntries(capacity.slice(1).map((c, i) => [i + 1, c])), MONTHS);
 const byMemberMonth = {};
-receipts.forEach(r => { byMemberMonth[r.member + '|' + r.month] = (byMemberMonth[r.member + '|' + r.month] || 0) + r.amount; });
+plan.paid.forEach(p => { byMemberMonth[p.member + '|' + p.month] = (byMemberMonth[p.member + '|' + p.month] || 0) + p.amount; });
 const totals = Array(MONTHS + 1).fill(0);
-receipts.forEach(r => totals[r.month] += r.amount);
+plan.paid.forEach(p => totals[p.month] += p.amount);
 
 let head = '<thead><tr><th style="text-align:right">العضو</th><th>الاشتراك</th><th>الاستحقاق</th>' +
   Array.from({length: MONTHS}, (_, i) => `<th>${monthNames[i]}</th>`).join('') + '</tr></thead>';

@@ -64,4 +64,28 @@ function makeBatches(entitled, months) {
   return months.map((month, i) => ({ month, amount: base + (i === n - 1 ? rest : 0) }));
 }
 
-if (typeof module !== 'undefined') module.exports = { entitlement, splitPyramid, adjustPyramid, adjustBatches, makeBatches, checkCapacity };
+
+// توزيع القدرة مع ترحيل الباقي: كل شهر يُصرف بمقدار قدرته فقط، والباقي من استلام
+// يُرحَّل إلى الشهر التالي مع المستلم الذي يليه (بالترتيب).
+// المدخلات: الاستلامات مرتبة حسب الشهر المقرر، والقدرة لكل شهر.
+// المخرجات: ما صُرف فعلا لكل شهر، وما بقي دون صرف في النهاية (يجب أن يكون صفرا).
+function allocateWithCarry(receipts, capacityByMonth, months) {
+  const queue = receipts.map(r => ({ member: r.member, amount: r.amount, due: r.month, remaining: r.amount }));
+  const paid = []; // {month, member, amount}
+  const paidByMonth = {};
+  for (let m = 1; m <= months; m++) {
+    let budget = capacityByMonth[m] || 0;
+    for (const item of queue) {
+      if (item.remaining <= 0 || item.due > m || budget <= 0) continue;
+      const take = Math.min(item.remaining, budget);
+      item.remaining -= take;
+      budget -= take;
+      paid.push({ month: m, member: item.member, amount: take });
+      paidByMonth[m] = (paidByMonth[m] || 0) + take;
+    }
+  }
+  const unpaid = queue.filter(i => i.remaining > 0).map(i => ({ member: i.member, amount: i.remaining }));
+  return { paid, paidByMonth, unpaid };
+}
+
+if (typeof module !== 'undefined') module.exports = { entitlement, splitPyramid, adjustPyramid, adjustBatches, makeBatches, checkCapacity, allocateWithCarry };
