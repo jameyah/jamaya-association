@@ -322,12 +322,11 @@ async function enter(){
 }
 
 // ---------- الصفحة 1: الجمعيات ----------
-const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function renderAssocs(){
   const box=document.getElementById('p-assocs');
   const createCard = `<div class="card">
-    <h3 style="margin:0 0 8px"><i class="ti ti-building-plus"></i> تكوين جمعية جديدة وتحديد مسؤولها</h3>
-    <div class="muted">المسؤول هو الحساب الذي يدخل هذه الجمعية. اكتب معرّف حسابه (UUID) كما يظهر في لوحة Supabase ← Authentication ← Users. الحساب يجب أن يكون موجودا مسبقا.</div>
+    <h3 style="margin:0 0 8px"><i class="ti ti-building-plus"></i> تكوين جمعية جديدة</h3>
+    <div class="muted">أنت تصبح مسؤول الجمعية التي تكونها، وتدير أعضاءها وبياناتها بنفسك.</div>
     <div class="row" style="margin-top:8px">
       <div><label>اسم الجمعية</label><input id="nA_name" style="width:220px"></div>
       <div><label>الرمز (أحرف إنجليزية صغيرة وأرقام وشرطة)</label><input id="nA_slug" dir="ltr" style="width:180px"></div>
@@ -337,7 +336,6 @@ function renderAssocs(){
       <div><label>النظام</label><select id="nA_mode"><option value="pyramid">هرمي</option><option value="shares">أسهم</option></select></div>
     </div>
     <div class="row" style="margin-top:8px">
-      <div><label>معرّف حساب المسؤول (UUID)</label><input id="nA_mgr" dir="ltr" style="width:340px"></div>
       <button onclick="createAssoc()"><i class="ti ti-device-floppy"></i> تكوين الجمعية</button>
     </div>
   </div>`;
@@ -352,7 +350,7 @@ function renderAssocs(){
       </div>
       <div class="muted">بداية الجمعية: ${esc(a.start_month||'—')}</div>
       <div class="row" style="margin-top:6px"><button onclick="openAssoc('${a.id}')"><i class="ti ti-folder-open"></i> فتح</button></div>
-      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="معرّف حساب المسؤول الجديد (UUID)" style="width:260px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> تحديد مسؤول</button></div>
+      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="بريد المسؤول الجديد (يجب أن يكون له حساب)" style="width:280px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> إضافة مسؤول</button></div>
       <details style="margin-top:10px;border:1px solid #e8b4b4;border-radius:10px;padding:10px;background:#fff6f6">
         <summary style="cursor:pointer;color:#a12626;font-weight:bold"><i class="ti ti-alert-triangle"></i> حذف هذه الجمعية نهائيا</summary>
         <div style="color:#a12626;margin-top:8px;font-weight:bold">تحذير صارم: الحذف نهائي ولا يمكن التراجع عنه.</div>
@@ -373,27 +371,23 @@ async function createAssoc(){
   const start=document.getElementById('nA_start').value;
   const due=Number(document.getElementById('nA_due').value);
   const mode=document.getElementById('nA_mode').value;
-  const mgr=document.getElementById('nA_mgr').value.trim();
   if(!name){ say('اكتب اسم الجمعية.', false); return; }
   if(!/^[a-z0-9-]{3,40}$/.test(slug)){ say('الرمز: أحرف إنجليزية صغيرة وأرقام وشرطة فقط، من 3 إلى 40.', false); return; }
   if(!(months>=1 && months<=240)){ say('عدد الشهور بين 1 و 240.', false); return; }
   if(!start){ say('حدد بداية الجمعية.', false); return; }
   if(!(due>=1 && due<=28)){ say('يوم الاستحقاق بين 1 و 28.', false); return; }
-  if(!UUID_RE.test(mgr)){ say('معرّف حساب المسؤول غير صحيح. انسخه كاملا من لوحة Supabase.', false); return; }
-  const ins=await sb.from('associations').insert({name, slug, months, start_month:start, due_day:due, remind_before_days:3, id_remind_days:3, brand_color:'#1d6b55', allow_unable:true, distribution_mode:mode}).select('id').single();
-  if(ins.error){ say('لم تُكوَّن الجمعية: '+ins.error.message, false); return; }
-  const adm=await sb.from('association_admins').insert({association_id:ins.data.id, user_id:mgr});
-  if(adm.error){ say('كُوِّنت الجمعية، لكن لم يُحدد مسؤولها: '+adm.error.message, false); await loadAssocs(); renderAssocs(); return; }
-  say('تم تكوين الجمعية وتحديد مسؤولها.', true);
+  const {error}=await sb.rpc('create_association', {p_name:name, p_slug:slug, p_months:months, p_start:start, p_due:due, p_mode:mode});
+  if(error){ say('لم تُكوَّن الجمعية: '+error.message, false); return; }
+  say('تم تكوين الجمعية، وأنت مسؤولها.', true);
   await loadAssocs(); renderAssocs();
 }
 async function addAdmin(assocId){
-  if(DEMO){ say('وضع العرض: لا يُحدد مسؤول.', true); return; }
-  const uid=document.getElementById('admUid_'+assocId).value.trim();
-  if(!UUID_RE.test(uid)){ say('معرّف الحساب غير صحيح.', false); return; }
-  const {error}=await sb.from('association_admins').insert({association_id:assocId, user_id:uid});
-  if(error){ say('لم يُحدد المسؤول: '+error.message, false); return; }
-  say('تم تحديد المسؤول.', true);
+  if(DEMO){ say('وضع العرض: لا يُضاف مسؤول.', true); return; }
+  const email=document.getElementById('admUid_'+assocId).value.trim();
+  if(!email){ say('اكتب بريد المسؤول الجديد.', false); return; }
+  const {error}=await sb.rpc('add_association_admin', {p_assoc:assocId, p_email:email});
+  if(error){ say('لم يُضف المسؤول: '+error.message, false); return; }
+  say('تمت إضافة المسؤول.', true);
   document.getElementById('admUid_'+assocId).value='';
 }
 async function deleteAssoc(id){
