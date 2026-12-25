@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة المالك: الجمعيات</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{--g:#1f6f54;--bg:#f4f6f5;--ink:#1d2b25;--mut:#5c6b64;--line:#c9d3cd}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,Tahoma,sans-serif;margin:0;background:var(--bg);color:var(--ink);font-size:16px}
+  header{background:var(--g);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+  header h1{font-size:18px;margin:0}
+  main{padding:12px;max-width:1400px;margin:auto}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+  label{display:block;color:var(--mut);font-size:13px;margin:8px 0 4px}
+  input,select{font-size:15px;padding:7px;border:1px solid #b5c3bb;border-radius:6px}
+  button{font-size:15px;padding:8px 14px;border:0;border-radius:8px;background:var(--g);color:#fff;cursor:pointer}
+  button.sec{background:#e6efea;color:var(--g)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .assoc{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .muted{color:var(--mut);font-size:13px}
+  .hidden{display:none}
+  .msg{padding:8px;border-radius:6px;margin-top:8px;display:none;font-size:14px}
+  .ok{background:#e4f5ea;color:#17532f}.err{background:#fbe6e3;color:#7a1d12}
+
+  /* شكل الإكسل */
+  .sheet{overflow:auto;max-height:70vh;border:1px solid #9aa8a1;background:#fff}
+  table.xl{border-collapse:collapse;font-size:12px;white-space:nowrap;font-family:Tahoma,Arial,sans-serif}
+  table.xl th,table.xl td{border:1px solid #c7d0cb;padding:3px 5px;text-align:center;min-width:52px;height:24px}
+  table.xl thead th{background:#dfe9e4;position:sticky;top:0;z-index:3;font-weight:bold}
+  table.xl .c1{position:sticky;right:0;background:#f1f5f3;z-index:2;min-width:44px}
+  table.xl .c2{position:sticky;right:44px;background:#f1f5f3;z-index:2;min-width:210px;text-align:right}
+  table.xl .c3{position:sticky;right:254px;background:#f1f5f3;z-index:2;min-width:70px}
+  table.xl thead th.c1,table.xl thead th.c2,table.xl thead th.c3{z-index:4}
+  table.xl td.in{background:#fffdf5}
+  table.xl td.total{background:#f3e7c9;font-weight:bold}
+  table.xl td.cap{background:#dbeee5;font-weight:bold}
+  table.xl td.bad{background:#ffb4b4;color:#7a0000;font-weight:bold}
+  table.xl td.paid{background:#cfe9d6}
+  table.xl input.sub{width:70px;border:0;background:transparent;text-align:center;font-size:12px;padding:0}
+  table.xl input.sub:focus{outline:2px solid var(--g);background:#fff}
+  .legend{font-size:12px;color:var(--mut);margin:6px 0}
+  .legend span{display:inline-block;padding:2px 6px;margin-left:6px;border:1px solid #c7d0cb}
+</style>
+</head>
+<body>
+<header>
+  <h1>لوحة المالك</h1>
+  <button class="sec hidden" id="btnOut" onclick="logout()">خروج</button>
+</header>
+<main>
+
+  <section id="loginBox" class="card">
+    <h2 style="margin-top:0">تسجيل الدخول</h2>
+    <label>البريد الإلكتروني</label>
+    <input id="email" type="email" autocomplete="username" value="adamnet98221@gmail.com" style="width:100%">
+    <label>كلمة السر (تكتبها أنت)</label>
+    <input id="pass" type="password" autocomplete="current-password" style="width:100%">
+    <div class="row" style="margin-top:10px"><button onclick="login()">دخول</button></div>
+    <div id="loginMsg" class="msg"></div>
+  </section>
+
+  <section id="listBox" class="hidden">
+    <h2>جمعياتي</h2>
+    <div id="assocList"></div>
+    <div id="listMsg" class="msg"></div>
+  </section>
+
+  <section id="assocBox" class="hidden">
+    <div class="row"><button class="sec" onclick="backToList()">رجوع للقائمة</button></div>
+    <div class="card" style="margin-top:8px">
+      <div id="aTitle" style="font-size:18px;font-weight:bold"></div>
+      <div class="muted" id="aMeta"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 6px">إعدادات الجمعية</h3>
+      <div class="row">
+        <div><label>اسم الجمعية</label><input id="sName"></div>
+        <div><label>يوم الاستحقاق</label><input id="sDue" type="number" min="1" max="28" style="width:90px"></div>
+        <div><label>التذكير قبل (أيام)</label><input id="sRemind" type="number" min="0" max="30" style="width:90px"></div>
+        <div><label>"لا أستطيع الدفع"</label>
+          <select id="sUnable"><option value="true">مسموح</option><option value="false">غير مسموح</option></select></div>
+        <div style="align-self:flex-end"><button onclick="saveSettings()">حفظ الإعدادات</button></div>
+      </div>
+      <div id="setMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 6px">جدول الجمعية (شكل الإكسل)</h3>
+      <div class="legend">
+        <span class="in">خانة قابلة للكتابة</span>
+        <span class="paid">مدفوع</span>
+        <span class="cap">القدرة الشهرية</span>
+        <span class="total">المجموع</span>
+        <span class="bad">تجاوز القدرة</span>
+      </div>
+      <div class="sheet"><table class="xl" id="grid"></table></div>
+      <div id="memMsg" class="msg"></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+const SB_URL = 'https://sajdslecqsptdnktdniw.supabase.co';
+const SB_KEY = 'sb_publishable_2DCiVO1FlLhrFmcUwyTvNA_v9ICS-WK';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+let current = null, members = [], payments = [];
+
+function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+function msg(id, text, ok){ const el=document.getElementById(id); el.textContent=text; el.className='msg '+(ok?'ok':'err'); el.style.display='block'; }
+const fmt = n => Math.round(Number(n||0)).toLocaleString('en-US');
+function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function monthLabel(startIso, i){
+  const d=new Date(startIso+'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth()+i);
+  return d.toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'});
+}
+
+async function login(){
+  const email=document.getElementById('email').value.trim();
+  const password=document.getElementById('pass').value;
+  const {error}=await sb.auth.signInWithPassword({email,password});
+  if(error){ msg('loginMsg','تعذر الدخول: '+error.message,false); return; }
+  document.getElementById('pass').value='';
+  await enter();
+}
+async function logout(){ await sb.auth.signOut(); location.reload(); }
+
+async function enter(){
+  show('loginBox',false); show('listBox',true); show('btnOut',true);
+  await loadList();
+}
+
+async function loadList(){
+  const {data,error}=await sb.from('associations')
+    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode')
+    .order('created_at');
+  if(error){ msg('listMsg','خطأ في تحميل الجمعيات: '+error.message,false); return; }
+  if(!data.length){ document.getElementById('assocList').innerHTML='<div class="muted">لا توجد جمعيات مرتبطة بحسابك.</div>'; return; }
+  document.getElementById('assocList').innerHTML = data.map(a=>`
+    <div class="card assoc">
+      <div>
+        <div style="font-size:17px;font-weight:bold">${esc(a.name)}</div>
+        <div class="muted">${a.months} شهرا · ${a.distribution_mode==='pyramid'?'هرمية':'دفعات'} · الرمز: ${esc(a.slug)}</div>
+      </div>
+      <button onclick='openAssoc(${JSON.stringify(a.id)})'>فتح</button>
+    </div>`).join('');
+}
+
+async function openAssoc(id){
+  const {data,error}=await sb.from('associations').select('*').eq('id',id).single();
+  if(error){ msg('listMsg','تعذر فتح الجمعية: '+error.message,false); return; }
+  current=data;
+  show('listBox',false); show('assocBox',true);
+  document.getElementById('aTitle').textContent=data.name;
+  document.getElementById('aMeta').textContent=`${data.months} شهرا · ${data.distribution_mode==='pyramid'?'هرمية':'دفعات'} · الرمز: ${data.slug}`;
+  document.getElementById('sName').value=data.name;
+  document.getElementById('sDue').value=data.due_day;
+  document.getElementById('sRemind').value=data.remind_before_days;
+  document.getElementById('sUnable').value=String(data.allow_unable);
+  await loadGrid();
+}
+
+function backToList(){ show('assocBox',false); show('listBox',true); loadList(); }
+
+async function saveSettings(){
+  const payload={
+    name:document.getElementById('sName').value.trim(),
+    due_day:Number(document.getElementById('sDue').value),
+    remind_before_days:Number(document.getElementById('sRemind').value),
+    allow_unable:document.getElementById('sUnable').value==='true'
+  };
+  const {error}=await sb.from('associations').update(payload).eq('id',current.id);
+  if(error){ msg('setMsg','لم يُحفظ: '+error.message,false); return; }
+  current={...current,...payload};
+  document.getElementById('aTitle').textContent=payload.name;
+  msg('setMsg','تم حفظ الإعدادات.',true);
+}
+
+async function loadGrid(){
+  const {data,error}=await sb.from('members')
+    .select('id,name,phone,subscription,active')
+    .eq('association_id',current.id)
+    .order('subscription',{ascending:false}).order('name');
+  if(error){ msg('memMsg','خطأ في تحميل الأعضاء: '+error.message,false); return; }
+  members=data;
+  renderGrid();
+}
+
+// Pyramid engine: the app computes every receipt from the subscriptions alone.
+// Receivers in list order; first halves fill months 1..H in order,
+// second halves fill months H+1..M in reverse order (first receiver's second half is last).
+// Each month can pay at most the capacity C (sum of subscriptions); extra spills to the next month.
+function computePyramid(list, M){
+  const H=Math.floor(M/2);
+  const C=list.reduce((t,m)=>t+Number(m.subscription||0),0);
+  const cell={};            // month index (1-based) -> { memberId: amount }
+  if(C<=0 || H<1) return {cell, C};
+  const fill=(demands, months)=>{
+    let mi=0, cap=C;
+    for(const d of demands){
+      let amt=d.amt;
+      while(amt>0){
+        const take=Math.min(amt,cap);
+        const k=months[mi];
+        cell[k]=cell[k]||{};
+        cell[k][d.id]=(cell[k][d.id]||0)+take;
+        amt-=take; cap-=take;
+        if(cap===0){ mi++; cap=C; }
+      }
+    }
+  };
+  const first=list.map(m=>({id:m.id, amt:Number(m.subscription||0)*H}));
+  const second=[...first].reverse();
+  fill(first, Array.from({length:H},(_,i)=>i+1));
+  fill(second, Array.from({length:H},(_,i)=>H+i+1));
+  return {cell, C};
+}
+
+function renderGrid(){
+  const M=current.months||60, start=current.start_month||'2022-10-01';
+  const cap=members.reduce((t,m)=>t+Number(m.subscription||0),0);
+  const {cell}=computePyramid(members, M);
+  let h='<thead><tr><th class="c1">NO</th><th class="c2">الإسم</th><th class="c3">الاشتراك</th>';
+  for(let i=0;i<M;i++) h+=`<th>${monthLabel(start,i)}</th>`;
+  h+='<th>المستحق</th><th>النصف الأول</th><th>النصف الثاني</th></tr></thead><tbody>';
+  members.forEach((m,idx)=>{
+    const sub=Number(m.subscription||0), due=sub*M, half=due/2;
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td>`;
+    h+=`<td class="c3"><input class="sub" id="sub_${m.id}" type="number" min="0" value="${sub}" onchange="saveSub('${m.id}')"></td>`;
+    for(let i=1;i<=M;i++){
+      const v=(cell[i]&&cell[i][m.id])||0;
+      h+=`<td class="in">${v?fmt(v):''}</td>`;
+    }
+    h+=`<td class="total">${fmt(due)}</td><td class="total">${fmt(half)}</td><td class="total">${fmt(half)}</td></tr>`;
+  });
+  h+='<tr><td class="c1"></td><td class="c2"><b>القدرة الشهرية (مجموع الاشتراكات)</b></td><td class="c3 cap">'+fmt(cap)+'</td>';
+  for(let i=0;i<M;i++) h+=`<td class="cap">${fmt(cap)}</td>`;
+  h+=`<td class="cap">${fmt(cap*M)}</td><td></td><td></td></tr>`;
+  h+='<tr><td class="c1"></td><td class="c2"><b>المستلم في الشهر</b></td><td class="c3"></td>';
+  let paidAll=0;
+  for(let i=1;i<=M;i++){
+    const t=Object.values(cell[i]||{}).reduce((a,b)=>a+b,0);
+    paidAll+=t;
+    h+=`<td class="cap${t!==cap?' bad':''}">${fmt(t)}</td>`;
+  }
+  h+=`<td class="cap">${fmt(paidAll)}</td><td></td><td></td></tr>`;
+  h+='</tbody>';
+  document.getElementById('grid').innerHTML=h;
+  const ok=paidAll===cap*M;
+  msg('memMsg',`عدد الأعضاء: ${members.length} · مجموع الاشتراكات الشهرية: ${fmt(cap)} ريال · مجموع المستحقات: ${fmt(cap*M)} ريال · `+(ok?'كل المستحقات موزعة بالكامل':'تحذير: التوزيع لا يطابق المستحق'),ok);
+}
+
+async function saveSub(memberId){
+  const v=Number(document.getElementById('sub_'+memberId).value);
+  if(!(v>=0)){ msg('memMsg','القيمة غير صحيحة.',false); return; }
+  const {error}=await sb.from('members').update({subscription:v}).eq('id',memberId);
+  if(error){ msg('memMsg','لم يُحفظ: '+error.message,false); return; }
+  await loadGrid();
+}
+
+(async function init(){
+  const {data}=await sb.auth.getSession();
+  if(data.session){ await enter(); }
+})();
+</script>
+</body>
+</html>
