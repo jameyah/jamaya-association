@@ -144,7 +144,7 @@ function computePyramid(list, M){
   const secondOrder = pyr.some(m=>m.round2!=null) ? byOrder(pyr,'round2') : [...firstOrder].reverse();
   pyr.forEach(m=>{
     const t=total(m);
-    let a1 = m.amount1!=null ? Number(m.amount1) : (m.amount2!=null ? t-Number(m.amount2) : sub(m)*H);
+    let a1 = m.amount1!=null ? Number(m.amount1) : (m.amount2!=null ? t-Number(m.amount2) : Math.floor(t/2));
     amounts[m.id]={a1, a2:t-a1, full:false};
   });
   full.forEach(m=>{ amounts[m.id]={a1:total(m), a2:0, full:true}; });
@@ -340,7 +340,7 @@ function renderSubs(){
     <span>نمط التوزيع: <b>${modeLabel}</b></span>
     <span>· مدة الجمعية: ${M} شهرا</span>
     <span>· القدرة الشهرية: ${fmt(plan.C)} ريال</span>
-    <span>· نوع "نصفين" = هرمي، و"كامل" = استلام كامل في موقع واحد</span>
+    <span>· المبلغ الافتراضي لكل نصف: نصف الإجمالي، ويمكن تغييره</span><span>· نوع "نصفين" = هرمي، و"كامل" = استلام كامل في موقع واحد</span>
   </div></div>`;
   h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr>'
    +'<th class="c1">NO</th><th class="c2">الإسم</th><th>رقم الهاتف</th><th>مبلغ الإشتراك</th>'
