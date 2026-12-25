@@ -210,9 +210,10 @@ function initSig(){
   const c=$('sigCanvas'); if(!c) return;
   const g=c.getContext('2d'); g.lineWidth=2.2; g.lineCap='round'; g.strokeStyle='#17322a';
   const pos=e=>{ const r=c.getBoundingClientRect(); const p=e.touches?e.touches[0]:e; return {x:(p.clientX-r.left)*c.width/r.width, y:(p.clientY-r.top)*c.height/r.height}; };
-  c.onpointerdown=e=>{ SIG.drawing=true; const p=pos(e); g.beginPath(); g.moveTo(p.x,p.y); e.preventDefault(); };
-  c.onpointermove=e=>{ if(!SIG.drawing) return; const p=pos(e); g.lineTo(p.x,p.y); g.stroke(); SIG.drawn=true; e.preventDefault(); };
-  c.onpointerup=c.onpointerleave=()=>{ SIG.drawing=false; };
+  c.addEventListener('pointerdown',e=>{ SIG.drawing=true; const p=pos(e); g.beginPath(); g.moveTo(p.x,p.y); e.preventDefault(); });
+  c.addEventListener('pointermove',e=>{ if(!SIG.drawing) return; const p=pos(e); g.lineTo(p.x,p.y); g.stroke(); SIG.drawn=true; e.preventDefault(); });
+  const stop=()=>{ SIG.drawing=false; };
+  c.addEventListener('pointerup',stop); c.addEventListener('pointerleave',stop); c.addEventListener('pointercancel',stop);
 }
 function clearSig(){
   const c=$('sigCanvas'); if(!c) return;
