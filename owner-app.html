@@ -418,9 +418,15 @@ async function createAccess(role, memberId, guaranteeId){
     if(ins.error){ say('لم يُنشأ الرمز: '+ins.error.message, false); return; }
     id=ins.data.id;
   }
-  LAST_ACCESS={id, code, name: role==='member' ? memberName(memberId) : ((S.guarantees||[]).find(g=>g.id===guaranteeId)||{}).guarantor_name||'الضامن'};
+  LAST_ACCESS={id, code, memberId, name: role==='member' ? memberName(memberId) : ((S.guarantees||[]).find(g=>g.id===guaranteeId)||{}).guarantor_name||'الضامن'};
   say('تم إنشاء الرمز. أرسله لصاحبه الآن، وسيختار رمزه الشخصي عند أول دخول.', true);
   await loadCurrent(); renderMembers();
+}
+function waBtnHtml(){
+  const m=S.members.find(x=>x.id===LAST_ACCESS.memberId);
+  const link = m ? waLink(m, window.__ACCESS_TEXT) : null;
+  if(!link) return '<div class="muted">لا يوجد رقم هاتف مسجل لهذا العضو، احفظ الهاتف من صفحة الهوية أولا.</div>';
+  return `<a href="${link}" target="_blank" rel="noopener" style="text-decoration:none"><button><i class="ti ti-brand-whatsapp"></i> إرسال الرسالة للعضو عبر واتساب</button></a>`;
 }
 function accessBoxHtml(){
   if(!LAST_ACCESS) return '';
@@ -428,9 +434,9 @@ function accessBoxHtml(){
   const text='رابط دخولك لبوابة مشروع الخير:\n'+link+'\nالرمز المؤقت: '+LAST_ACCESS.code+'\nعند أول دخول ستختار رمزك الشخصي.';
   window.__ACCESS_TEXT=text;
   return `<div class="card" style="background:#f6fbf8"><b>رمز ${esc(LAST_ACCESS.name)}</b>
-    <div class="muted">الرمز المؤقت يظهر هنا مرة واحدة فقط. انسخ الرسالة وأرسلها لصاحبها.</div>
+    <div class="muted">الرمز المؤقت يظهر هنا مرة واحدة فقط. اضغط زر الإرسال عبر واتساب، ثم اضغط إرسال في واتساب.</div>
     <pre style="white-space:pre-wrap;direction:rtl">${esc(text)}</pre>
-    <button class="sec" onclick="navigator.clipboard&&navigator.clipboard.writeText(window.__ACCESS_TEXT);say('نُسخت الرسالة.',true)"><i class="ti ti-copy"></i> نسخ الرسالة</button>
+    ${waBtnHtml()}
     <button class="sec" onclick="LAST_ACCESS=null;renderMembers()"><i class="ti ti-x"></i> إخفاء</button></div>`;
 }
 function memberSnapshotData(mem){
