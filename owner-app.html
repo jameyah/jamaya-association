@@ -418,7 +418,7 @@ function renderCollect(){
     pendHtml+=`<tr><td>${receiptNo(p)}</td><td class="c2">${esc(memberName(p.member_id))}</td><td>${p.month_index}</td>
       <td>${p.ocr_amount!=null?fmt(p.ocr_amount):'—'}</td>
       <td><span class="pill ${p.status==='confirmed'?'p-ok':p.status==='pending'?'p-wait':'p-no'}">${st[p.status]||p.status}</span></td>
-      <td>${p.status==='pending'?`<button onclick="decide('${p.id}','confirmed')"><i class="ti ti-check"></i> تأكيد</button> <button class="warn" onclick="decide('${p.id}','rejected')"><i class="ti ti-x"></i> رفض</button>`:''}</td></tr>`;
+      <td>${p.receipt_path?`<button class="sec" onclick="viewReceipt('${p.id}')"><i class="ti ti-file"></i> عرض الإيصال</button> `:''}${p.status==='pending'?`<button onclick="decide('${p.id}','confirmed')"><i class="ti ti-check"></i> تأكيد</button> <button class="warn" onclick="decide('${p.id}','rejected')"><i class="ti ti-x"></i> رفض</button>`:''}</td></tr>`;
   });
   pendHtml+='</tbody></table></div>';
 
@@ -428,6 +428,17 @@ function renderCollect(){
       <div class="muted">كل خانة تبين تاريخ دفع العضو لقسط ذلك الشهر وقيمته. الخانة الفارغة لم يدفع فيها بعد.</div>
       <div id="collectSummary" class="muted" style="margin:8px 0"></div>
       <div class="sheet" style="max-height:72vh"><table class="xl" id="collectTable"></table></div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px"><i class="ti ti-upload"></i> رفع إيصال دفعة</h3>
+      <div class="muted">الإيصال يُحفظ بشكل خاص، ويدخل بانتظار تأكيدك. لا تُقرأ بياناته تلقائيا بعد.</div>
+      <div class="row" style="margin-top:8px">
+        <div><label>العضو</label><select id="upMember" style="min-width:200px">${S.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+        <div><label>شهر الاستحقاق</label><input id="upMonth" type="number" min="1" max="${curM()}" style="width:90px"></div>
+        <div><label>المبلغ (ريال)</label><input id="upAmount" type="number" min="0" step="0.001" style="width:120px"></div>
+        <div><label>الملف (صورة أو PDF)</label><input id="upFile" type="file" accept="image/*,application/pdf"></div>
+        <button onclick="uploadReceipt()"><i class="ti ti-upload"></i> رفع وحفظ</button>
+      </div>
     </div>
     <div class="card">
       <h3 style="margin:0 0 8px"><i class="ti ti-receipt"></i> الدفعات (بانتظار التأكيد أولا)</h3>
@@ -489,6 +500,39 @@ function renderCollectTable(){
   document.getElementById('collectTable').innerHTML=h;
   document.getElementById('collectSummary').textContent=
     `مدفوع: ${grandCount} قسطا من ${S.members.length*M} · المحصل: ${fmt(grand)} ريال`;
+}
+
+// يرفع الإيصال إلى المخزن الخاص، ثم يسجل الدفعة بانتظار التأكيد
+async function uploadReceipt(){
+  const memberId=document.getElementById('upMember').value;
+  const month=Number(document.getElementById('upMonth').value);
+  const amount=Number(document.getElementById('upAmount').value);
+  const file=document.getElementById('upFile').files[0];
+  if(!memberId){ say('اختر العضو.', false); return; }
+  if(!(month>=1 && month<=curM())){ say('شهر الاستحقاق يجب أن يكون بين 1 و'+curM()+'.', false); return; }
+  if(!(amount>0)){ say('أدخل المبلغ.', false); return; }
+  if(!file){ say('اختر ملف الإيصال.', false); return; }
+  if(file.size>5*1024*1024){ say('الملف أكبر من 5 ميغابايت.', false); return; }
+  if(DEMO){ S.payments.push({id:'demo-'+Date.now(), member_id:memberId, month_index:month, kind:'subscription', status:'pending', amount, receipt_path:null, submitted_at:new Date().toISOString()}); say('وضع العرض: لم يُرفع شيء.', true); return renderCollect(); }
+  const safe=file.name.replace(/[^A-Za-z0-9._-]/g,'_');
+  const path=`${S.cur.id}/${memberId}/${Date.now()}-${safe}`;
+  const up=await sb.storage.from('receipts').upload(path, file, {contentType:file.type, upsert:false});
+  if(up.error){ say('لم يُرفع الملف: '+up.error.message, false); return; }
+  const {error}=await sb.from('payments').insert({association_id:S.cur.id, member_id:memberId, month_index:month, kind:'subscription', status:'pending', amount, receipt_path:path, submitted_at:new Date().toISOString()});
+  if(error){ say('رُفع الملف لكن لم تُسجل الدفعة: '+error.message, false); return; }
+  say('تم الرفع. الدفعة بانتظار تأكيدك.', true);
+  await loadCurrent();
+  renderCollect();
+}
+
+// يفتح الإيصال برابط مؤقت (5 دقائق) لا يُشارك
+async function viewReceipt(id){
+  const p=S.payments.find(x=>x.id===id);
+  if(!p||!p.receipt_path){ say('لا يوجد إيصال مرفق.', false); return; }
+  if(DEMO){ say('وضع العرض: لا توجد ملفات.', false); return; }
+  const {data,error}=await sb.storage.from('receipts').createSignedUrl(p.receipt_path, 300);
+  if(error){ say('تعذّر فتح الإيصال: '+error.message, false); return; }
+  window.open(data.signedUrl,'_blank','noopener');
 }
 
 async function decide(id, status){
