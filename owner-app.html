@@ -240,15 +240,17 @@ async function loadAssocs(){
 
 async function loadCurrent(){
   if(!S.cur) return;
-  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; return; }
+  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; return; }
   const id=S.cur.id;
-  const [mRes,pRes,aRes,cRes]=await Promise.all([
+  const [mRes,pRes,aRes,cRes,dRes]=await Promise.all([
     sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
     sb.from('payments').select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at').eq('association_id',id).order('submitted_at',{ascending:false,nullsFirst:false}),
     sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false}),
-    sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month')
+    sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month'),
+    sb.from('debt_payments').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at')
   ]);
   S.changes = cRes.data || [];
+  S.debtPay = dRes.data || [];
   if(mRes.error){ say('تعذر تحميل الأعضاء: '+mRes.error.message,false); return; }
   S.members=mRes.data||[];
   S.payments=pRes.data||[];
@@ -459,10 +461,14 @@ function renderSubs(){
   h+=`<tr><td class="c1"></td><td class="c2"><b>المجموع</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
     <td class="cap">${fmt(T.due)}</td><td class="cap">${fmt(T.f)}</td><td class="cap">${fmt(T.s)}</td><td class="cap">${fmt(T.f+T.s)}</td></tr>`;
   h+='</tbody></table></div></div>';
-  const debtRows=S.members.filter(m=>plan.debt && plan.debt[m.id]>0);
+  const debtLeft=m=>Math.max(0,(plan.debt&&plan.debt[m.id]||0)-(S.debtPay||[]).filter(x=>x.member_id===m.id).reduce((t,x)=>t+Number(x.amount||0),0));
+  const debtRows=S.members.filter(m=>debtLeft(m)>0);
   if(debtRows.length){
     h+='<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-alert-triangle"></i> ديون على أعضاء (استلم أكثر مما يستحق)</h3>'
-      +debtRows.map(m=>`<div>${esc(m.name)}: <b>${fmt(plan.debt[m.id])}</b> ريال، يُسدَّد من ورثته أو من يكمل مكانه</div>`).join('')+'</div>';
+      +debtRows.map(m=>`<div class="row" style="margin:6px 0">${esc(m.name)}: <b>المتبقي ${fmt(debtLeft(m))}</b> ريال
+        <input id="dpAmt_${m.id}" type="number" min="0" step="0.001" style="width:110px" placeholder="المبلغ">
+        <input id="dpBy_${m.id}" placeholder="من سدّد (اسم)" style="width:160px">
+        <button onclick="recordDebtPayment('${m.id}')"><i class="ti ti-cash"></i> تسجيل السداد</button></div>`).join('')+'</div>';
   }
   if(plan.overflow) h+='<div class="msg err" style="display:block">تنبيه: الاستلامات تتجاوز مدة الجمعية. عدّل المبالغ أو الترتيب.</div>';
   h+=`<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-arrows-exchange"></i> تغيير اشتراك عضو</h3>
@@ -477,6 +483,19 @@ function renderSubs(){
       <div style="margin-top:8px">${S.changes.length?S.changes.map(c=>`<div class="muted">${esc(memberName(c.member_id))}: من الشهر ${c.from_month} إلى ${fmt(c.amount)} ريال ${c.approved_at?'(بموافقة)':''}</div>`).join(''):'<div class="muted">لا توجد تغييرات.</div>'}</div>
     </div>`;
   box.innerHTML=h;
+}
+
+// يسجل مبلغا سدّده وريث أو من يكمل مكان العضو، ويُخصم من الدين المتبقي
+async function recordDebtPayment(memberId){
+  const amt=Number(document.getElementById('dpAmt_'+memberId).value);
+  const by=document.getElementById('dpBy_'+memberId).value.trim();
+  if(!(amt>0)){ say('أدخل المبلغ المسدَّد.', false); return; }
+  if(!by){ say('اكتب اسم من سدّد.', false); return; }
+  if(DEMO){ S.debtPay.push({member_id:memberId, amount:amt, paid_by:by, paid_at:new Date().toISOString()}); say('وضع العرض: لم يُحفظ.', true); return renderSubs(); }
+  const {error}=await sb.from('debt_payments').insert({association_id:S.cur.id, member_id:memberId, amount:amt, paid_by:by});
+  if(error){ say('لم يُحفظ: '+error.message, false); return; }
+  say('تم تسجيل السداد.', true);
+  await loadCurrent(); renderSubs();
 }
 
 async function saveSubChange(){
