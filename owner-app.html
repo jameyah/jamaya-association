@@ -323,12 +323,6 @@ async function saveSub(id, value){
 // ---------- الصفحة 4: الأقساط والتحصيل ----------
 function renderCollect(){
   const box=document.getElementById('p-collect');
-  const M=curM(), start=S.cur.start_month||'2022-10-01';
-  const prev=document.getElementById('collectMonth');
-  const keep=prev?Number(prev.value):1;
-  let mo='';
-  for(let i=1;i<=M;i++) mo+=`<option value="${i}" ${i===keep?'selected':''}>${i} · ${monthLabel(start,i-1)}</option>`;
-
   const pend=S.payments.filter(p=>p.status==='pending');
   const st={pending:'بانتظار التأكيد',confirmed:'مؤكد',rejected:'مرفوض',unable:'لا أستطيع الدفع'};
   let pendHtml='<div class="sheet"><table class="xl"><thead><tr><th>رقم الإيصال</th><th class="c2">الاسم</th><th>الشهر</th><th>المبلغ المقروء</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>';
@@ -343,14 +337,14 @@ function renderCollect(){
 
   box.innerHTML=`
     <div class="card">
-      <h3 style="margin:0 0 8px"><i class="ti ti-cash"></i> التحصيل الشهري بالأسماء</h3>
-      <div class="row"><div><label>الشهر</label><select id="collectMonth" onchange="renderCollectTable()">${mo}</select></div></div>
+      <h3 style="margin:0 0 8px"><i class="ti ti-cash"></i> التحصيل لكل الأشهر</h3>
+      <div class="muted">كل خانة تبين تاريخ دفع العضو لقسط ذلك الشهر وقيمته. الخانة الفارغة لم يدفع فيها بعد.</div>
       <div id="collectSummary" class="muted" style="margin:8px 0"></div>
-      <div class="sheet"><table class="xl" id="collectTable"></table></div>
+      <div class="sheet" style="max-height:72vh"><table class="xl" id="collectTable"></table></div>
     </div>
     <div class="card">
       <h3 style="margin:0 0 8px"><i class="ti ti-receipt"></i> الدفعات (بانتظار التأكيد أولا)</h3>
-      <div class="muted">بعد التأكيد يُسجل القسط في التحصيل الشهري تلقائيا. عدد بانتظار التأكيد: ${pend.length}</div>
+      <div class="muted">بعد التأكيد يُسجل القسط في الجدول تلقائيا. عدد بانتظار التأكيد: ${pend.length}</div>
       <div style="margin-top:8px">${pendHtml}</div>
     </div>
     <div class="card">
@@ -367,19 +361,44 @@ function renderCollect(){
 }
 
 function renderCollectTable(){
-  const m=Number(document.getElementById('collectMonth').value||1);
-  const rows=S.members.map(x=>{
-    const ps=S.payments.filter(p=>p.member_id===x.id && p.month_index===m && p.kind==='subscription');
-    const conf=ps.filter(p=>p.status==='confirmed');
-    const paid=conf.reduce((t,p)=>t+Number(p.amount||0),0);
-    const state=conf.length?'مدفوع':(ps.some(p=>p.status==='pending')?'بانتظار التأكيد':(ps.some(p=>p.status==='unable')?'لا أستطيع الدفع':'لم يدفع'));
-    return {name:x.name, due:Number(x.subscription||0), paid, state};
+  const M=curM(), start=S.cur.start_month||'2022-10-01';
+  const byMember={};
+  S.payments.filter(p=>p.kind==='subscription').forEach(p=>{
+    const row=(byMember[p.member_id]=byMember[p.member_id]||{});
+    if(!row[p.month_index] || p.status==='confirmed') row[p.month_index]=p;
   });
-  const totalPaid=rows.reduce((t,r)=>t+r.paid,0);
-  document.getElementById('collectSummary').textContent=`مدفوع: ${rows.filter(r=>r.state==='مدفوع').length} من ${rows.length} · المحصل: ${fmt(totalPaid)} ريال`;
-  let h='<thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>المستحق</th><th>المدفوع</th><th>الحالة</th></tr></thead><tbody>';
-  rows.forEach((r,idx)=>{ h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(r.name)}</td><td>${fmt(r.due)}</td><td>${fmt(r.paid)}</td><td>${r.state}</td></tr>`; });
-  document.getElementById('collectTable').innerHTML=h+'</tbody>';
+  const counts=Array(M+1).fill(0);
+  let grand=0, grandCount=0;
+  let h='<thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>المستحق</th>';
+  for(let i=1;i<=M;i++) h+=`<th>${monthLabel(start,i-1)}</th>`;
+  h+='<th>إجمالي المدفوع</th><th>الحالة</th></tr></thead><tbody>';
+  S.members.forEach((m,idx)=>{
+    const row=byMember[m.id]||{};
+    let paidTotal=0, paidCount=0;
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${fmt(m.subscription)}</td>`;
+    for(let i=1;i<=M;i++){
+      const p=row[i];
+      if(p && p.status==='confirmed'){
+        counts[i]++; paidCount++; paidTotal+=Number(p.amount||0);
+        h+=`<td class="paid">${dateOf(p.submitted_at||p.decided_at)}<div class="hint">${fmt(p.amount)}</div></td>`;
+      } else if(p && p.status==='pending'){
+        h+='<td class="in">انتظار</td>';
+      } else if(p && p.status==='unable'){
+        h+='<td class="bad">لا أستطيع</td>';
+      } else {
+        h+='<td></td>';
+      }
+    }
+    grand+=paidTotal; grandCount+=paidCount;
+    const state = paidCount===M ? 'أكمل' : (paidCount ? `جزئي (${paidCount} من ${M})` : 'لم يدفع');
+    h+=`<td class="total">${fmt(paidTotal)}</td><td>${state}</td></tr>`;
+  });
+  h+='<tr><td class="c1"></td><td class="c2"><b>عدد من دفعوا في الشهر</b></td><td></td>';
+  for(let i=1;i<=M;i++) h+=`<td class="cap">${counts[i]} / ${S.members.length}</td>`;
+  h+=`<td class="total">${fmt(grand)}</td><td></td></tr></tbody>`;
+  document.getElementById('collectTable').innerHTML=h;
+  document.getElementById('collectSummary').textContent=
+    `مدفوع: ${grandCount} قسطا من ${S.members.length*M} · المحصل: ${fmt(grand)} ريال`;
 }
 
 async function decide(id, status){
