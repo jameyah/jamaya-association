@@ -274,6 +274,16 @@ function renderMembers(){
 }
 
 // ---------- الصفحة 3: الاشتراكات والاستلامات ----------
+// استلام واحد يمتد على عدة أشهر: يُعرض مجموعا واحدا مع تفصيل الأشهر
+function receiptCell(list){
+  if(!list.length) return '—';
+  const total=list.reduce((t,x)=>t+Number(x.amount||0),0);
+  const a=list[0].month, b=list[list.length-1].month;
+  const range = a===b ? `الشهر ${a}` : `الأشهر ${a} إلى ${b}`;
+  const parts=list.map(x=>`${x.month}: ${fmt(x.amount)}`).join(' + ');
+  return `<b>${fmt(total)}</b> · ${range}<div class="hint">${parts} = ${fmt(total)}</div>`;
+}
+
 function renderSubs(){
   const box=document.getElementById('p-subs');
   const M=curM(), start=S.cur.start_month||'2022-10-01';
@@ -287,8 +297,8 @@ function renderSubs(){
   h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الاشتراك</th><th>الاستحقاق</th><th class="c2">الاستلام الأول (الشهر: المبلغ)</th><th class="c2">الاستلام الثاني (الشهر: المبلغ)</th><th>تاريخ الانضمام</th><th>آخر تعديل</th></tr></thead><tbody>';
   S.members.forEach((m,idx)=>{
     const r=rec[m.id]||[];
-    const f=r.filter(x=>x.month<=plan.H).map(x=>`${x.month}: ${fmt(x.amount)}`).join(' · ')||'—';
-    const s=r.filter(x=>x.month>plan.H).map(x=>`${x.month}: ${fmt(x.amount)}`).join(' · ')||'—';
+    const f=receiptCell(r.filter(x=>x.month<=plan.H));
+    const s=receiptCell(r.filter(x=>x.month>plan.H));
     h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)}</td>
       <td><input class="sub" type="number" min="0" value="${Number(m.subscription||0)}" onchange="saveSub('${m.id}',this.value)"></td>
       <td>${fmt(Number(m.subscription||0)*M)}</td>
