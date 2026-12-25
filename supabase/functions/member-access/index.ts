@@ -1,0 +1,87 @@
+// دالة دخول الأعضاء والضامنين: تتحقق من الرمز ثم تعيد بيانات صاحب الرمز فقط.
+// لا تقبل أي بيانات من المتصفح كحقيقة، وتبني التوقيع من السجل المحفوظ.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+const json = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+async function sha(text: string): Promise<string> {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const normCode = (c: string) => String(c || "").trim().toUpperCase();
+
+async function accountView(acc: any) {
+  const { data: snap } = await sb.from("access_snapshots").select("data,updated_at").eq("access_id", acc.id).maybeSingle();
+  let will: any = null;
+  let signed: any[] = [];
+  if (acc.role === "member") {
+    const { data: d } = await sb.from("member_wills").select("id,content,content_hash,status,created_at")
+      .eq("member_id", acc.member_id).eq("status", "draft").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    will = d ? { id: d.id, content: d.content, content_hash: d.content_hash } : null;
+    const { data: s } = await sb.from("member_wills").select("id,signed_at,member_signed_at,status")
+      .eq("member_id", acc.member_id).eq("status", "signed").order("signed_at", { ascending: false });
+    signed = s || [];
+  }
+  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+  if (req.method !== "POST") return json({ error: "method" }, 405);
+
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
+  const { action, access_id, code } = body || {};
+  if (typeof access_id !== "string" || typeof code !== "string") return json({ error: "bad_request" }, 400);
+
+  const { data: acc } = await sb.from("access_accounts").select("*").eq("id", access_id).maybeSingle();
+  if (!acc) return json({ error: "no_access" }, 404);
+  if ((await sha(normCode(code))) !== acc.code_hash) return json({ error: "bad_code" }, 401);
+
+  // أول دخول بالرمز المؤقت: لا يُعرض شيء قبل تغيير الرمز
+  if (action === "set_code") {
+    const nc = normCode(body.new_code);
+    if (nc.length < 6 || nc === normCode(code)) return json({ error: "weak_code" }, 400);
+    await sb.from("access_accounts").update({ code_hash: await sha(nc), must_change: false, last_login_at: new Date().toISOString() }).eq("id", acc.id);
+    return json(await accountView({ ...acc, must_change: false }));
+  }
+  if (acc.must_change) return json({ must_change: true }, action === "login" ? 200 : 403);
+
+  if (action === "login" || action === "data") {
+    if (action === "login") await sb.from("access_accounts").update({ last_login_at: new Date().toISOString() }).eq("id", acc.id);
+    return json(await accountView(acc));
+  }
+
+  if (action === "sign_will") {
+    if (acc.role !== "member") return json({ error: "forbidden" }, 403);
+    if (body.agree !== true) return json({ error: "need_agree" }, 400);
+    const png = String(body.signature_png || "").replace(/^data:image\/png;base64,/, "");
+    if (png.length < 100) return json({ error: "no_signature" }, 400);
+    const { data: draft } = await sb.from("member_wills").select("id,content,content_hash")
+      .eq("member_id", acc.member_id).eq("status", "draft").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (!draft) return json({ error: "no_draft" }, 404);
+    if ((await sha(draft.content)) !== draft.content_hash) return json({ error: "hash_mismatch" }, 409);
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    const path = `${acc.association_id}/${acc.member_id}/member-sign-${Date.now()}.png`;
+    const up = await sb.storage.from("member-docs").upload(path, bytes, { contentType: "image/png" });
+    if (up.error) return json({ error: "upload_failed" }, 500);
+    const { error } = await sb.from("member_wills").update({
+      status: "signed",
+      member_signature_path: path,
+      member_signed_at: new Date().toISOString(),
+      member_user_agent: String(body.user_agent || "").slice(0, 300),
+    }).eq("id", draft.id);
+    if (error) return json({ error: "save_failed" }, 500);
+    return json(await accountView({ ...acc }));
+  }
+
+  return json({ error: "bad_action" }, 400);
+});

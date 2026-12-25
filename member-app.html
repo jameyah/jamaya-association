@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مشروع الخير — بوابة العضو</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+  :root{--ink:#17322a;--muted:#5d6f68;--line:#d9e2dd;--brand:#1d6b55;--bg:#f4f7f5;--warn:#9a5b00;--bad:#a12626}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+  header{background:var(--brand);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0}
+  main{max-width:900px;margin:18px auto;padding:0 14px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  h2{font-size:17px;margin:0 0 8px}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+  input[type=text],input[type=password]{width:100%;max-width:340px;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:16px;letter-spacing:1px}
+  button{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px;cursor:pointer}
+  button.sec{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .muted{color:var(--muted);font-size:13px}
+  .msg{padding:10px 12px;border-radius:8px;margin-top:10px;font-size:14px}
+  .msg.ok{background:#e8f5ee;color:#14532d}
+  .msg.err{background:#fbeaea;color:var(--bad)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:8px}
+  .stat{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fbfcfb}
+  .stat b{display:block;font-size:18px}
+  .sheet{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:center}
+  th{background:#eef4f1}
+  pre{white-space:pre-wrap;background:#f6f8f7;border:1px solid var(--line);border-radius:8px;padding:12px;font-family:inherit;font-size:14px}
+  canvas{border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none;max-width:100%}
+  .hidden{display:none}
+  .note{background:#fff7e6;border:1px solid #f0d28a;color:var(--warn);border-radius:8px;padding:10px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1><i class="ti ti-user-circle"></i> بوابة العضو — مشروع الخير</h1>
+  <button id="logoutBtn" class="sec hidden" onclick="logout()" style="background:#fff;color:var(--brand)"><i class="ti ti-logout"></i> خروج</button>
+</header>
+<main>
+
+  <!-- شاشة الدخول -->
+  <section id="sLogin" class="card">
+    <h2>الدخول</h2>
+    <div class="muted">أدخل الرمز الذي أعطاك إياه المسؤول. لا يظهر هذا الرمز لأحد غيرك، ولا يُحفظ في المتصفح.</div>
+    <div style="margin-top:10px">
+      <label for="loginCode">الرمز</label>
+      <input id="loginCode" type="text" dir="ltr" autocomplete="off" maxlength="20">
+    </div>
+    <div style="margin-top:12px"><button onclick="doLogin()"><i class="ti ti-login"></i> دخول</button></div>
+    <div id="loginMsg"></div>
+  </section>
+
+  <!-- أول دخول: تغيير الرمز -->
+  <section id="sSetCode" class="card hidden">
+    <h2>أول دخول: اختر رمزك الشخصي</h2>
+    <div class="muted">الرمز الذي وصلك مؤقت، ويجب أن تستبدله برمز تختاره أنت قبل المتابعة. اختر 6 أحرف أو أكثر، ولا تنسه.</div>
+    <div style="margin-top:10px"><label for="newCode1">رمزك الجديد</label><input id="newCode1" type="text" dir="ltr" autocomplete="off" maxlength="20"></div>
+    <div style="margin-top:8px"><label for="newCode2">أعد كتابة الرمز الجديد</label><input id="newCode2" type="text" dir="ltr" autocomplete="off" maxlength="20"></div>
+    <div style="margin-top:12px"><button onclick="doSetCode()"><i class="ti ti-key"></i> حفظ الرمز والمتابعة</button></div>
+    <div id="setMsg"></div>
+  </section>
+
+  <!-- بيانات العضو -->
+  <section id="sMember" class="hidden">
+    <div class="card">
+      <h2 id="mName"></h2>
+      <div class="muted" id="mUpdated"></div>
+      <div class="grid" id="mStats"></div>
+    </div>
+
+    <div class="card">
+      <h2>كشف حسابك شهرا بشهر</h2>
+      <div class="sheet"><table>
+        <thead><tr><th>الشهر</th><th>التاريخ</th><th>المستحق</th><th>المدفوع</th><th>الاستلام المجدول</th></tr></thead>
+        <tbody id="mRows"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>ما صُرف لك</h2>
+      <div class="sheet"><table>
+        <thead><tr><th>التاريخ</th><th>المبلغ</th><th>ملاحظة</th></tr></thead>
+        <tbody id="mPayouts"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>الوصية الإلكترونية</h2>
+      <div id="willBox"></div>
+    </div>
+  </section>
+
+  <!-- بيانات الضامن -->
+  <section id="sGuarantor" class="hidden">
+    <div class="card">
+      <h2>بيانات الضمان</h2>
+      <div class="muted" id="gUpdated"></div>
+      <div class="grid" id="gStats"></div>
+      <div class="note" style="margin-top:12px">هذه البيانات تخصّك كضامن فقط. لا تُعرض فيها أي بيانات أخرى.</div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+const API = 'https://sajdslecqsptdnktdniw.supabase.co/functions/v1/member-access';
+const KEY = 'sb_publishable_2DCiVO1FlLhrFmcUwyTvNA_v9ICS-WK';
+const ACCESS = new URLSearchParams(location.search).get('a') || '';
+let CODE = '';          // يبقى في الذاكرة فقط لهذه الجلسة
+let VIEW = null;        // آخر بيانات وصلت من الخادم
+let SIG = { drawn:false, drawing:false };
+
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:3});
+function esc(t){ const d=document.createElement('div'); d.textContent=String(t==null?'':t); return d.innerHTML; }
+function show(id){ ['sLogin','sSetCode','sMember','sGuarantor'].forEach(x=>$(x).classList.toggle('hidden', x!==id)); }
+function msg(el, text, ok){ el.innerHTML = '<div class="msg '+(ok?'ok':'err')+'">'+esc(text)+'</div>'; }
+
+async function api(action, extra){
+  let r;
+  try{
+    r = await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','apikey':KEY},
+      body:JSON.stringify(Object.assign({action, access_id:ACCESS, code:CODE}, extra||{}))});
+  }catch(e){ return { status:0, body:{ error:'network' } }; }
+  let j = {}; try{ j = await r.json(); }catch(e){}
+  return { status:r.status, body:j };
+}
+
+function errText(e){
+  const m = {
+    no_access:'هذا الرابط غير صالح أو ألغاه المسؤول.',
+    bad_code:'الرمز غير صحيح.',
+    network:'تعذّر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.',
+    weak_code:'الرمز الجديد قصير أو مطابق للرمز المؤقت.',
+    no_signature:'وقّع في المربع أولا.',
+    need_agree:'ضع علامة الموافقة قبل التوقيع.',
+    no_draft:'لا توجد وصية بانتظار توقيعك.',
+    hash_mismatch:'نص الوصية تغيّر بعد إعداده. اطلب من المسؤول إعادة الإرسال.',
+    upload_failed:'تعذّر حفظ التوقيع. حاول مرة أخرى.',
+    save_failed:'تعذّر حفظ التوقيع. حاول مرة أخرى.'
+  };
+  return m[e] || 'حدث خطأ. حاول مرة أخرى.';
+}
+
+async function doLogin(){
+  CODE = $('loginCode').value.trim();
+  if(!ACCESS){ msg($('loginMsg'),'الرابط ناقص. افتح الرابط الذي أرسله لك المسؤول.',false); return; }
+  if(!CODE){ msg($('loginMsg'),'اكتب الرمز.',false); return; }
+  const r = await api('login');
+  if(r.body && r.body.must_change){ show('sSetCode'); return; }
+  if(r.status!==200){ msg($('loginMsg'), errText(r.body.error), false); return; }
+  render(r.body);
+}
+
+async function doSetCode(){
+  const a=$('newCode1').value.trim(), b=$('newCode2').value.trim();
+  if(a.length<6){ msg($('setMsg'),'الرمز الجديد يجب أن يكون 6 أحرف أو أكثر.',false); return; }
+  if(a!==b){ msg($('setMsg'),'الرمزان غير متطابقين.',false); return; }
+  const r = await api('set_code', { new_code:a });
+  if(r.status!==200){ msg($('setMsg'), errText(r.body.error), false); return; }
+  CODE = a;
+  render(r.body);
+}
+
+function render(d){
+  VIEW = d;
+  $('logoutBtn').classList.remove('hidden');
+  if(d.role==='guarantor'){ renderGuarantor(d); show('sGuarantor'); }
+  else { renderMember(d); show('sMember'); }
+}
+
+function renderMember(d){
+  const s = d.snapshot || null;
+  $('mName').textContent = s ? (s.name||'') : 'لا توجد بيانات منشورة بعد';
+  $('mUpdated').textContent = d.snapshot_at ? 'آخر تحديث: '+String(d.snapshot_at).slice(0,16).replace('T',' ') : 'لم يُنشر كشف الحساب بعد.';
+  if(s){
+    const t = s.totals||{};
+    const stats = [
+      ['المستحق عليك', t.due], ['ما دفعته', t.paid], ['استلامك المجدول', t.scheduled],
+      ['صُرف لك فعلا', t.payouts], ['المتبقي لك للصرف', t.remaining], ['دينك على الجمعية', t.debt]
+    ];
+    $('mStats').innerHTML = stats.map(x=>'<div class="stat">'+x[0]+'<b>'+fmt(x[1])+' ريال</b></div>').join('');
+    $('mRows').innerHTML = (s.rows||[]).map(r=>'<tr><td>'+esc(r.month)+'</td><td>'+esc(r.date)+'</td><td>'+fmt(r.due)+'</td><td>'+(r.paid?fmt(r.paid):'—')+'</td><td>'+(r.scheduled?fmt(r.scheduled):'—')+'</td></tr>').join('')
+      || '<tr><td colspan="5">لا توجد شهور بعد.</td></tr>';
+    $('mPayouts').innerHTML = (s.payouts||[]).map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+fmt(p.amount)+'</td><td>'+esc(p.note||'—')+'</td></tr>').join('')
+      || '<tr><td colspan="3">لم يُصرف لك شيء بعد.</td></tr>';
+  } else {
+    $('mStats').innerHTML=''; $('mRows').innerHTML=''; $('mPayouts').innerHTML='';
+  }
+  renderWill(d);
+}
+
+function renderWill(d){
+  const box = $('willBox');
+  if(d.will){
+    box.innerHTML = '<div class="muted">اقرأ النص كاملا. إن وافقت عليه، وقّع أدناه.</div>'
+      + '<pre>'+esc(d.will.content)+'</pre>'
+      + '<label style="display:flex;align-items:center;gap:6px;margin-top:8px"><input id="agreeBox" type="checkbox"> قرأت النص وأوافق عليه</label>'
+      + '<div style="margin-top:8px"><label>وقّع بالفأرة أو الشاشة</label><canvas id="sigCanvas" width="420" height="140"></canvas></div>'
+      + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="sec" onclick="clearSig()"><i class="ti ti-eraser"></i> مسح</button>'
+      + '<button onclick="signWill()"><i class="ti ti-signature"></i> إرسال التوقيع</button></div>'
+      + '<div id="signMsg"></div>';
+    initSig();
+  } else if((d.signed||[]).length){
+    const last = d.signed[0];
+    box.innerHTML = '<div class="msg ok">وقّعت وصيتك. آخر توقيع: '+esc(String(last.member_signed_at||last.signed_at||'').slice(0,16).replace('T',' '))+'</div>';
+  } else {
+    box.innerHTML = '<div class="muted">لا توجد وصية بانتظار توقيعك حاليا.</div>';
+  }
+}
+
+function renderGuarantor(d){
+  const s = d.snapshot || {};
+  $('gUpdated').textContent = d.snapshot_at ? 'آخر تحديث: '+String(d.snapshot_at).slice(0,16).replace('T',' ') : 'لم تُنشر البيانات بعد.';
+  $('gStats').innerHTML = [
+    '<div class="stat">العضو المضمون<b>'+esc(s.guaranteed_name||'—')+'</b></div>',
+    '<div class="stat">الفترة<b>'+esc(s.period||'—')+'</b></div>',
+    '<div class="stat">دين العضو على الجمعية<b>'+fmt(s.debt||0)+' ريال</b></div>',
+    '<div class="stat">التعهد موقّع من الطرفين<b>'+(s.pledge_signed?'نعم':'لا')+'</b></div>'
+  ].join('');
+}
+
+/* توقيع يدوي على الشاشة */
+function initSig(){
+  const c=$('sigCanvas'); if(!c) return;
+  const g=c.getContext('2d'); g.lineWidth=2.2; g.lineCap='round'; g.strokeStyle='#17322a';
+  const pos=e=>{ const r=c.getBoundingClientRect(); const p=e.touches?e.touches[0]:e; return {x:(p.clientX-r.left)*c.width/r.width, y:(p.clientY-r.top)*c.height/r.height}; };
+  c.onpointerdown=e=>{ SIG.drawing=true; const p=pos(e); g.beginPath(); g.moveTo(p.x,p.y); e.preventDefault(); };
+  c.onpointermove=e=>{ if(!SIG.drawing) return; const p=pos(e); g.lineTo(p.x,p.y); g.stroke(); SIG.drawn=true; e.preventDefault(); };
+  c.onpointerup=c.onpointerleave=()=>{ SIG.drawing=false; };
+}
+function clearSig(){
+  const c=$('sigCanvas'); if(!c) return;
+  c.getContext('2d').clearRect(0,0,c.width,c.height); SIG.drawn=false;
+}
+
+async function signWill(){
+  const agree = $('agreeBox') && $('agreeBox').checked;
+  if(!agree){ msg($('signMsg'),'ضع علامة الموافقة أولا.',false); return; }
+  if(!SIG.drawn){ msg($('signMsg'),'وقّع في المربع أولا.',false); return; }
+  const png = $('sigCanvas').toDataURL('image/png');
+  const r = await api('sign_will', { agree:true, signature_png:png, user_agent:navigator.userAgent });
+  if(r.status!==200){ msg($('signMsg'), errText(r.body.error), false); return; }
+  render(r.body);
+  $('willBox').insertAdjacentHTML('afterbegin', '<div class="msg ok">تم إرسال توقيعك وحفظه.</div>');
+}
+
+function logout(){
+  CODE=''; VIEW=null; SIG={drawn:false,drawing:false};
+  $('loginCode').value=''; $('logoutBtn').classList.add('hidden');
+  show('sLogin');
+}
+
+if(!ACCESS){ msg($('loginMsg'),'الرابط ناقص. افتح الرابط الذي أرسله لك المسؤول.',false); }
+</script>
+</body>
+</html>
