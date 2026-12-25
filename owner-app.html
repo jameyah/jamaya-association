@@ -240,7 +240,7 @@ async function loadAssocs(){
 
 async function loadCurrent(){
   if(!S.cur) return;
-  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; S.guarantees=[]; S.profiles={}; return; }
+  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; S.guarantees=[]; S.payouts=[]; S.profiles={}; return; }
   const id=S.cur.id;
   const [mRes,pRes,aRes,cRes,dRes,gRes,prRes]=await Promise.all([
     sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
@@ -248,10 +248,11 @@ async function loadCurrent(){
     sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false}),
     sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month'),
     sb.from('debt_payments').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at'),
-    sb.from('member_guarantees').select('id,member_id,guarantor_name,guarantor_phone,from_month,to_month,pledge_path,member_signed,guarantor_signed').eq('association_id',id).order('from_month'),
+    sb.from('member_guarantees').select('id,member_id,guarantor_name,guarantor_phone,guarantor_id_number,from_month,to_month,pledge_path,member_signed,guarantor_signed').eq('association_id',id).order('from_month'),
     sb.from('member_profiles').select('member_id,selfie_path,id_photo_path,signature_path,id_expiry,agreed_at').eq('association_id',id)
   ]);
   S.guarantees = gRes.data || [];
+  { const poRes = await sb.from('member_payouts').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at'); S.payouts = poRes.data || []; }
   S.profiles = {}; (prRes.data||[]).forEach(x=>{ S.profiles[x.member_id]=x; });
   S.changes = cRes.data || [];
   S.debtPay = dRes.data || [];
@@ -372,6 +373,26 @@ async function setStatus(id, value){
 // الملفات تُحفظ بشكل خاص. التوقيع داخل التطبيق لا يغني عن الإجراء القانوني المعتمد في البلد.
 // كشف حساب العضو: ما يستحقه، وما دفعه، وما جُدول له من استلام، وما عليه من دين
 let STATEMENT_MEMBER=null;
+function memberScheduledTotal(memberId){
+  const p=curPlan(); const M=curM(); let t=0;
+  for(let i=1;i<=M;i++){ t+=(p.cell[i]&&p.cell[i][memberId])||0; }
+  return t;
+}
+async function recordPayout(memberId){
+  const amt=Number(document.getElementById('poAmt_'+memberId).value);
+  const by=document.getElementById('poBy_'+memberId).value.trim();
+  const note=document.getElementById('poNote_'+memberId).value.trim();
+  if(!(amt>0)){ say('أدخل المبلغ المصروف.', false); return; }
+  if(!by){ say('اكتب اسم من صرف المبلغ.', false); return; }
+  const sched=memberScheduledTotal(memberId);
+  const already=(S.payouts||[]).filter(x=>x.member_id===memberId).reduce((t,x)=>t+Number(x.amount||0),0);
+  if(already+amt>sched+0.0001){ say('المبلغ يتجاوز المتبقي له للصرف ('+fmt(Math.max(0,sched-already))+' ريال).', false); return; }
+  if(DEMO){ S.payouts.push({member_id:memberId, amount:amt, paid_by:by, note:note, paid_at:new Date().toISOString()}); say('وضع العرض: لم يُحفظ.', true); return renderMembers(); }
+  const {error}=await sb.from('member_payouts').insert({association_id:S.cur.id, member_id:memberId, amount:amt, paid_by:by, note:note||null});
+  if(error){ say('لم يُحفظ: '+error.message, false); return; }
+  say('تم تسجيل الصرف.', true);
+  await loadCurrent(); renderMembers();
+}
 function statementHtml(){
   const M=curM();
   const mem=S.members.find(x=>x.id===STATEMENT_MEMBER) || S.members[0];
@@ -386,6 +407,8 @@ function statementHtml(){
     rowsArr.push(`<tr><td>${i}</td><td>${monthLabel(S.cur.start_month||'2022-10-01',i-1)}</td><td>${fmt(due)}</td><td>${pay?fmt(pay):'—'}</td><td>${rc?fmt(rc):'—'}</td></tr>`);
   }
   const debt=Math.max(0,(plan.debt&&plan.debt[mem.id]||0)-(S.debtPay||[]).filter(x=>x.member_id===mem.id).reduce((t,x)=>t+Number(x.amount||0),0));
+  const paidOut=(S.payouts||[]).filter(x=>x.member_id===mem.id).reduce((t,x)=>t+Number(x.amount||0),0);
+  const payRows=(S.payouts||[]).filter(x=>x.member_id===mem.id).slice().reverse().map(x=>`<tr><td>${String(x.paid_at||'').slice(0,10)}</td><td>${fmt(Number(x.amount||0))}</td><td>${esc(x.paid_by||'—')}</td><td>${esc(x.note||'—')}</td></tr>`).join('');
   const st=(STATUS_OPTS.find(o=>o[0]===(mem.status||'active'))||[])[1]||'';
   return `<div class="card" id="statement">
     <h3 style="margin:0 0 8px"><i class="ti ti-file-invoice"></i> كشف حساب العضو</h3>
@@ -399,7 +422,17 @@ function statementHtml(){
       <span>· المدفوع منه: <b>${fmt(paid)}</b> ريال</span>
       <span>· الاستلام المجدول له: <b>${fmt(sched)}</b> ريال</span>
       <span>· الدين عليه: <b>${fmt(debt)}</b> ريال</span>
+      <span>· صُرف له فعلا: <b>${fmt(paidOut)}</b> ريال</span>
+      <span>· المتبقي له للصرف: <b>${fmt(Math.max(0,sched-paidOut))}</b> ريال</span>
     </div>
+    <div class="row" style="margin-top:8px">
+      <div><label>المبلغ المصروف</label><input id="poAmt_${mem.id}" type="number" min="0" step="0.001" style="width:120px"></div>
+      <div><label>صرفه (اسم المسؤول)</label><input id="poBy_${mem.id}" style="width:160px"></div>
+      <div><label>ملاحظة</label><input id="poNote_${mem.id}" style="width:200px"></div>
+      <button onclick="recordPayout('${mem.id}')"><i class="ti ti-cash"></i> تسجيل الصرف</button>
+    </div>
+    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>صرفه</th><th>ملاحظة</th></tr></thead>
+      <tbody>${payRows||'<tr><td colspan="4">لم يُصرف له شيء بعد.</td></tr>'}</tbody></table></div>
     <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>الشهر</th><th>التاريخ</th><th>الاشتراك المستحق</th><th>المدفوع</th><th>الاستلام المجدول</th></tr></thead>
       <tbody>${rowsArr.join('')}</tbody></table></div>
     <div class="hint">الاستلام المجدول يُحسب من الجدول، والصرف الفعلي لم يُسجَّل بعد في التطبيق.</div>
@@ -469,7 +502,7 @@ async function saveIdentity(){
 
 function guaranteesHtml(){
   const M=curM();
-  const rows=(S.guarantees||[]).map(g=>`<tr><td class="c2">${esc(memberName(g.member_id))}</td><td>${esc(g.guarantor_name)}</td><td>${esc(g.guarantor_phone||'—')}</td>
+  const rows=(S.guarantees||[]).map(g=>`<tr><td class="c2">${esc(memberName(g.member_id))}</td><td>${esc(g.guarantor_name)}</td><td>${esc(g.guarantor_phone||'—')}</td><td>${esc(g.guarantor_id_number||'—')}</td>
     <td>${g.from_month} إلى ${g.to_month||M}</td>
     <td>${g.member_signed?'✔':'—'}</td><td>${g.guarantor_signed?'✔':'—'}</td>
     <td>${g.pledge_path?`<button class="sec" onclick="viewDoc('${g.pledge_path}')"><i class="ti ti-file"></i> التعهد</button>`:'—'}</td></tr>`).join('');
@@ -479,6 +512,7 @@ function guaranteesHtml(){
       <div><label>العضو</label><select id="gMember" style="min-width:180px">${S.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
       <div><label>اسم الضامن</label><input id="gName" style="width:180px"></div>
       <div><label>هاتف الضامن</label><input id="gPhone" dir="ltr" style="width:140px"></div>
+      <div><label>رقم بطاقة الضامن</label><input id="gIdNo" dir="ltr" style="width:160px"></div>
       <div><label>من شهر</label><input id="gFrom" type="number" min="1" max="${M}" style="width:80px"></div>
       <div><label>إلى شهر (فارغ = حتى انتهاء الجمعية)</label><input id="gTo" type="number" min="1" max="${M}" style="width:120px"></div>
     </div>
@@ -488,28 +522,30 @@ function guaranteesHtml(){
       <label style="display:flex;align-items:center;gap:6px"><input id="gGSigned" type="checkbox"> وقّعه الضامن</label>
       <button onclick="saveGuarantee()"><i class="ti ti-device-floppy"></i> حفظ الضمان</button>
     </div>
-    <div class="sheet" style="margin-top:10px"><table class="xl"><thead><tr><th class="c2">العضو</th><th>الضامن</th><th>هاتف الضامن</th><th>الفترة</th><th>وقّع العضو</th><th>وقّع الضامن</th><th>التعهد</th></tr></thead>
-      <tbody>${rows||'<tr><td colspan="7">لا توجد ضمانات بعد.</td></tr>'}</tbody></table></div>
+    <div class="sheet" style="margin-top:10px"><table class="xl"><thead><tr><th class="c2">العضو</th><th>الضامن</th><th>هاتف الضامن</th><th>بطاقة الضامن</th><th>الفترة</th><th>وقّع العضو</th><th>وقّع الضامن</th><th>التعهد</th></tr></thead>
+      <tbody>${rows||'<tr><td colspan="8">لا توجد ضمانات بعد.</td></tr>'}</tbody></table></div>
   </div>`;
 }
 async function saveGuarantee(){
   const memberId=document.getElementById('gMember').value;
   const name=document.getElementById('gName').value.trim();
   const phone=document.getElementById('gPhone').value.trim();
+  const idNo=document.getElementById('gIdNo').value.trim();
   const from=Number(document.getElementById('gFrom').value);
   const toRaw=document.getElementById('gTo').value;
   const to=toRaw===''?null:Number(toRaw);
   const file=document.getElementById('gFile').files[0];
   if(!name){ say('اكتب اسم الضامن.', false); return; }
+  if(!phone || !idNo){ say('اكتب هاتف الضامن ورقم بطاقته.', false); return; }
   if(!(from>=1 && from<=curM())){ say('أدخل الشهر الذي يبدأ منه الضمان.', false); return; }
   if(to!==null && !(to>=from && to<=curM())){ say('شهر النهاية يجب أن يكون بعد البداية وضمن مدة الجمعية.', false); return; }
   const msg=!!document.getElementById('gMSigned').checked, gsg=!!document.getElementById('gGSigned').checked;
   if(!file){ say('ارفع ملف التعهد الموقّع.', false); return; }
-  if(DEMO){ S.guarantees.push({id:'g'+Date.now(), member_id:memberId, guarantor_name:name, guarantor_phone:phone, from_month:from, to_month:to, pledge_path:null, member_signed:msg, guarantor_signed:gsg}); say('وضع العرض: لم يُحفظ.', true); return renderMembers(); }
+  if(DEMO){ S.guarantees.push({id:'g'+Date.now(), member_id:memberId, guarantor_name:name, guarantor_phone:phone, guarantor_id_number:idNo, from_month:from, to_month:to, pledge_path:null, member_signed:msg, guarantor_signed:gsg}); say('وضع العرض: لم يُحفظ.', true); return renderMembers(); }
   const path=`${S.cur.id}/${memberId}/${Date.now()}-${file.name.replace(/[^A-Za-z0-9._-]/g,'_')}`;
   const up=await sb.storage.from('member-docs').upload(path, file, {contentType:file.type, upsert:false});
   if(up.error){ say('لم يُرفع الملف: '+up.error.message, false); return; }
-  const {error}=await sb.from('member_guarantees').insert({association_id:S.cur.id, member_id:memberId, guarantor_name:name, guarantor_phone:phone||null, from_month:from, to_month:to, pledge_path:path, member_signed:msg, guarantor_signed:gsg});
+  const {error}=await sb.from('member_guarantees').insert({association_id:S.cur.id, member_id:memberId, guarantor_name:name, guarantor_phone:phone||null, guarantor_id_number:idNo||null, from_month:from, to_month:to, pledge_path:path, member_signed:msg, guarantor_signed:gsg});
   if(error){ say('رُفع الملف لكن لم يُسجَّل الضمان: '+error.message, false); return; }
   say('تم حفظ الضمان.', true);
   await loadCurrent(); renderMembers();
