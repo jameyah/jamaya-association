@@ -47,6 +47,8 @@
   table.xl td.in{background:#fffdf5}
   table.xl td.total{background:var(--gold);font-weight:bold}
   table.xl td.cap{background:var(--cap);font-weight:bold}
+  table.xl td.unpaid{background:#f8d7da;color:#842029;font-weight:bold}
+  table.xl td.double{background:#cfe2ff;color:#084298;font-weight:bold}
   table.xl td.bad{background:#ffb4b4;color:#7a0000;font-weight:bold}
   table.xl input.sub{width:70px;border:0;background:transparent;text-align:center;font-size:12px;padding:0}
   table.xl input.sub:focus{outline:2px solid var(--g);background:#fff}
@@ -531,7 +533,16 @@ function renderCollect(){
   renderWa();
 }
 
+// عدد الشهور المستحقة حتى اليوم (الشهر i مستحق عندما يصل يوم الاستحقاق)
+function dueMonthsNow(){
+  const st=String(S.cur.start_month||'2022-10-01').split('-');
+  const y=Number(st[0]), mo=Number(st[1])-1, day=Number(S.cur.due_day||1);
+  const now=new Date(); let n=0;
+  for(let i=0;i<curM();i++){ const d=new Date(y, mo+i, day); if(d<=now) n++; else break; }
+  return n;
+}
 function renderCollectTable(){
+  const dueN=dueMonthsNow();
   const M=curM(), start=S.cur.start_month||'2022-10-01';
   const byMember={};
   S.payments.filter(p=>p.kind==='subscription').forEach(p=>{
@@ -549,9 +560,13 @@ function renderCollectTable(){
     h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${fmt(m.subscription)}</td>`;
     for(let i=1;i<=M;i++){
       const p=row[i];
+      const sub=Number(m.subscription||0);
       if(p && p.status==='confirmed'){
         counts[i]++; paidCount++; paidTotal+=Number(p.amount||0);
-        h+=`<td class="paid">${dateOf(p.submitted_at||p.decided_at)}<div class="hint">${fmt(p.amount)}</div></td>`;
+        const dbl = sub>0 && Number(p.amount||0) >= 2*sub;
+        h+=`<td class="${dbl?'double':'paid'}">${dateOf(p.submitted_at||p.decided_at)}<div class="hint">${fmt(p.amount)}${dbl?' (×2 تعويض)':''}</div></td>`;
+      } else if(i<=dueN && !(p && (p.status==='pending'||p.status==='unable'))){
+        h+='<td class="unpaid">غير مسدد</td>';
       } else if(p && p.status==='pending'){
         h+='<td class="in">انتظار</td>';
       } else if(p && p.status==='unable'){
