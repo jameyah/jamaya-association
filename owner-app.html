@@ -40,6 +40,9 @@
   table.xl td.paid{background:#cfe9d6}
   table.xl input.sub{width:70px;border:0;background:transparent;text-align:center;font-size:12px;padding:0}
   table.xl input.sub:focus{outline:2px solid var(--g);background:#fff}
+  .tabs{margin:8px 0 12px;gap:6px}
+  button.tab{background:#e6efea;color:var(--g)}
+  button.tab.on{background:var(--g);color:#fff}
   .legend{font-size:12px;color:var(--mut);margin:6px 0}
   .legend span{display:inline-block;padding:2px 6px;margin-left:6px;border:1px solid #c7d0cb}
 </style>
@@ -74,7 +77,14 @@
       <div class="muted" id="aMeta"></div>
     </div>
 
-    <div class="card">
+    <nav class="row tabs">
+      <button class="tab on" data-pane="grid" onclick="showPane('grid')">الجدول</button>
+      <button class="tab" data-pane="pay" onclick="showPane('pay')">الدفعات</button>
+      <button class="tab" data-pane="collect" onclick="showPane('collect')">التحصيل الشهري</button>
+      <button class="tab" data-pane="settings" onclick="showPane('settings')">الإعدادات</button>
+    </nav>
+
+    <div class="card pane" data-pane="settings" style="display:none">
       <h3 style="margin:0 0 6px">إعدادات الجمعية</h3>
       <div class="row">
         <div><label>اسم الجمعية</label><input id="sName"></div>
@@ -87,7 +97,7 @@
       <div id="setMsg" class="msg"></div>
     </div>
 
-    <div class="card">
+    <div class="card pane" data-pane="grid">
       <h3 style="margin:0 0 6px">جدول الجمعية (شكل الإكسل)</h3>
       <div class="legend">
         <span class="in">خانة قابلة للكتابة</span>
@@ -98,6 +108,30 @@
       </div>
       <div class="sheet"><table class="xl" id="grid"></table></div>
       <div id="memMsg" class="msg"></div>
+    </div>
+
+    <div class="card pane" data-pane="pay" style="display:none">
+      <h3 style="margin:0 0 6px">الدفعات المستلمة من الأعضاء</h3>
+      <div class="muted">بانتظار التأكيد أولا. عند التأكيد يُسجل القسط في الجدول الشهري تلقائيا.</div>
+      <div class="sheet" style="margin-top:8px"><table class="xl" id="payTable"></table></div>
+      <div id="payMsg" class="msg"></div>
+    </div>
+
+    <div class="card pane" data-pane="collect" style="display:none">
+      <h3 style="margin:0 0 6px">التحصيل الشهري</h3>
+      <div class="row">
+        <div><label>الشهر</label><select id="collectMonth" onchange="renderCollect()"></select></div>
+      </div>
+      <div id="collectSummary" class="muted" style="margin:8px 0"></div>
+      <div class="sheet"><table class="xl" id="collectTable"></table></div>
+      <h3 style="margin:14px 0 6px">رسالة الواتساب للمجموعة</h3>
+      <div class="muted">اختر دفعة مؤكدة، ثم انسخ النص وألصقه في مجموعة الواتساب.</div>
+      <div class="row" style="margin-top:6px">
+        <select id="waPay" onchange="renderWa()" style="min-width:260px"></select>
+        <button class="sec" onclick="copyWa()">نسخ النص</button>
+      </div>
+      <textarea id="waText" rows="7" style="width:100%;margin-top:8px;font-size:15px"></textarea>
+      <div id="waMsg" class="msg"></div>
     </div>
   </section>
 
@@ -161,6 +195,8 @@ async function openAssoc(id){
   document.getElementById('sRemind').value=data.remind_before_days;
   document.getElementById('sUnable').value=String(data.allow_unable);
   await loadGrid();
+  await loadPayments();
+  showPane('grid');
 }
 
 function backToList(){ show('assocBox',false); show('listBox',true); loadList(); }
@@ -259,6 +295,134 @@ async function saveSub(memberId){
   const {error}=await sb.from('members').update({subscription:v}).eq('id',memberId);
   if(error){ msg('memMsg','لم يُحفظ: '+error.message,false); return; }
   await loadGrid();
+}
+
+// ---------- تبويبات ----------
+function showPane(name){
+  document.querySelectorAll('.pane').forEach(el=>{ el.style.display = el.dataset.pane===name ? '' : 'none'; });
+  document.querySelectorAll('button.tab').forEach(b=>b.classList.toggle('on', b.dataset.pane===name));
+}
+
+// ---------- الدفعات ----------
+function memberName(id){ const m=members.find(x=>x.id===id); return m?m.name:'(عضو محذوف)'; }
+function receiptNo(p){ return 'R-'+String(p.id).slice(0,8).toUpperCase(); }
+
+async function loadPayments(){
+  const {data,error}=await sb.from('payments')
+    .select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at')
+    .eq('association_id',current.id)
+    .order('submitted_at',{ascending:false,nullsFirst:false});
+  if(error){ msg('payMsg','خطأ في تحميل الدفعات: '+error.message,false); return; }
+  payments=data||[];
+  renderPayments();
+  fillMonthSelect();
+  renderCollect();
+  fillWaSelect();
+}
+
+function renderPayments(){
+  const st={pending:'بانتظار التأكيد',confirmed:'مؤكد',rejected:'مرفوض',unable:'لا أستطيع الدفع'};
+  let h='<thead><tr><th>رقم الإيصال</th><th class="c2">الاسم</th><th>الشهر</th><th>المبلغ</th><th>المبلغ المقروء</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>';
+  if(!payments.length) h+='<tr><td colspan="7">لا توجد دفعات بعد.</td></tr>';
+  payments.forEach(p=>{
+    const pending=p.status==='pending';
+    h+=`<tr>
+      <td>${receiptNo(p)}</td>
+      <td class="c2">${esc(memberName(p.member_id))}</td>
+      <td>${p.month_index}</td>
+      <td>${fmt(p.amount||0)}</td>
+      <td>${p.ocr_amount!=null?fmt(p.ocr_amount):'—'}</td>
+      <td>${st[p.status]||p.status}</td>
+      <td>${pending
+        ? `<button onclick="decide('${p.id}','confirmed')">تأكيد</button> <button class="sec" onclick="decide('${p.id}','rejected')">رفض</button>`
+        : (p.status==='confirmed'?'<span class="muted">تم التأكيد</span>':'')}</td>
+    </tr>`;
+  });
+  h+='</tbody>';
+  document.getElementById('payTable').innerHTML=h;
+}
+
+async function decide(paymentId, status){
+  const p=payments.find(x=>x.id===paymentId);
+  if(!p){ return; }
+  const payload={status, decided_at:new Date().toISOString()};
+  if(status==='confirmed' && (p.amount==null || Number(p.amount)===0)){
+    if(p.ocr_amount!=null) payload.amount=p.ocr_amount;
+  }
+  const {error}=await sb.from('payments').update(payload).eq('id',paymentId);
+  if(error){ msg('payMsg','لم يُحفظ: '+error.message,false); return; }
+  msg('payMsg', status==='confirmed'?'تم تأكيد القسط.':'تم رفض الدفعة.', true);
+  await loadPayments();
+}
+
+// ---------- التحصيل الشهري ----------
+function fillMonthSelect(){
+  const M=current.months||60, start=current.start_month||'2022-10-01';
+  const sel=document.getElementById('collectMonth');
+  const keep=sel.value||'1';
+  let h='';
+  for(let i=1;i<=M;i++) h+=`<option value="${i}">${i} · ${monthLabel(start,i-1)}</option>`;
+  sel.innerHTML=h;
+  sel.value=keep;
+}
+
+function renderCollect(){
+  const m=Number(document.getElementById('collectMonth').value||1);
+  const rows=members.map(x=>{
+    const ps=payments.filter(p=>p.member_id===x.id && p.month_index===m && p.kind==='subscription');
+    const conf=ps.filter(p=>p.status==='confirmed');
+    const pend=ps.filter(p=>p.status==='pending');
+    const paid=conf.reduce((t,p)=>t+Number(p.amount||0),0);
+    const state=conf.length?'مدفوع':(pend.length?'بانتظار التأكيد':(ps.some(p=>p.status==='unable')?'لا أستطيع الدفع':'لم يدفع'));
+    return {name:x.name, due:Number(x.subscription||0), paid, state};
+  });
+  const totalPaid=rows.reduce((t,r)=>t+r.paid,0);
+  const countPaid=rows.filter(r=>r.state==='مدفوع').length;
+  document.getElementById('collectSummary').textContent=
+    `مدفوع: ${countPaid} من ${rows.length} · المحصل: ${fmt(totalPaid)} ريال`;
+  let h='<thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>المستحق</th><th>المدفوع</th><th>الحالة</th></tr></thead><tbody>';
+  rows.forEach((r,idx)=>{
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(r.name)}</td><td>${fmt(r.due)}</td><td>${fmt(r.paid)}</td><td>${r.state}</td></tr>`;
+  });
+  h+='</tbody>';
+  document.getElementById('collectTable').innerHTML=h;
+}
+
+// ---------- الواتساب ----------
+function fillWaSelect(){
+  const sel=document.getElementById('waPay');
+  const conf=payments.filter(p=>p.status==='confirmed');
+  sel.innerHTML = conf.length
+    ? conf.map(p=>`<option value="${p.id}">${receiptNo(p)} · ${esc(memberName(p.member_id))} · شهر ${p.month_index}</option>`).join('')
+    : '<option value="">لا توجد دفعات مؤكدة بعد</option>';
+  renderWa();
+}
+
+function renderWa(){
+  const id=document.getElementById('waPay').value;
+  const p=payments.find(x=>x.id===id);
+  if(!p){ document.getElementById('waText').value=''; return; }
+  const date=p.decided_at?new Date(p.decided_at).toLocaleDateString('en-GB',{timeZone:'Asia/Muscat'}):'';
+  document.getElementById('waText').value =
+`تم استلام القسط ✅
+الجمعية: ${current.name}
+رقم الإيصال: ${receiptNo(p)}
+الشهر: ${p.month_index}
+المبلغ: ${fmt(p.amount||0)} ريال
+التاريخ: ${date}
+الاسم: ${memberName(p.member_id)}`;
+}
+
+async function copyWa(){
+  const t=document.getElementById('waText').value;
+  if(!t){ msg('waMsg','لا يوجد نص للنسخ.',false); return; }
+  try{
+    await navigator.clipboard.writeText(t);
+    msg('waMsg','تم نسخ النص. ألصقه في المجموعة.',true);
+  }catch(e){
+    document.getElementById('waText').select();
+    msg('waMsg','انسخ النص يدويا (المتصفح منع النسخ التلقائي).',false);
+  }
 }
 
 (async function init(){
