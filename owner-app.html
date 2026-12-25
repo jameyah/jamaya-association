@@ -188,7 +188,7 @@ function receiptsOf(cell, M){
 async function loadAssocs(){
   if(DEMO){ S.assocs=[DEMO_ASSOC]; return; }
   const {data,error}=await sb.from('associations')
-    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at')
+    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at,group_invite')
     .order('created_at');
   if(error){ say('تعذر تحميل الجمعيات: '+error.message,false); return; }
   S.assocs=data||[];
@@ -440,6 +440,7 @@ function renderCollect(){
       <div class="row" style="margin-top:8px">
         <select id="waPay" onchange="renderWa()" style="min-width:300px">${waOptions()}</select>
         <button class="sec" onclick="copyWa()"><i class="ti ti-copy"></i> نسخ النص</button>
+        <button class="sec" onclick="copyAndOpenGroup()"><i class="ti ti-brand-whatsapp"></i> نسخ النص وفتح المجموعة</button>
       </div>
       <textarea id="waText" rows="7" style="width:100%;margin-top:8px"></textarea>
       <div class="row" style="margin-top:8px"><button onclick="sendPayWa()"><i class="ti ti-brand-whatsapp"></i> إرسال القسط للعضو عبر واتساب</button></div>
@@ -529,6 +530,12 @@ function sendPayWa(){
   if(!link){ say('هذا العضو ليس له رقم هاتف.', false); return; }
   window.open(link,'_blank','noopener');
 }
+// ينسخ نص الإيصال ثم يفتح مجموعة الجمعية، فتلصق النص في المجموعة
+async function copyAndOpenGroup(){
+  if(!S.cur.group_invite){ say('لم يُضف رابط المجموعة بعد. أضفه من إعدادات الجمعية.', false); return; }
+  await copyWa();
+  window.open(S.cur.group_invite,'_blank','noopener');
+}
 async function copyWa(){
   const t=document.getElementById('waText').value;
   if(!t){ say('لا يوجد نص للنسخ.', false); return; }
@@ -573,13 +580,16 @@ function renderSettings(){
       <div><label>اسم الجمعية</label><input id="sName" value="${esc(a.name)}"></div>
       <div><label>يوم الاستحقاق</label><input id="sDue" type="number" min="1" max="28" value="${a.due_day}" style="width:90px"></div>
       <div><label>التذكير قبل (أيام)</label><input id="sRemind" type="number" min="0" max="28" value="${a.remind_before_days}" style="width:90px"></div>
+      <div style="min-width:320px"><label>رابط دعوة مجموعة الجمعية (واتساب)</label><input id="sInvite" dir="ltr" value="${esc(a.group_invite||'')}" placeholder="https://chat.whatsapp.com/..."></div>
       <div><label>"لا أستطيع الدفع"</label><select id="sUnable"><option value="true" ${a.allow_unable?'selected':''}>مسموح</option><option value="false" ${!a.allow_unable?'selected':''}>غير مسموح</option></select></div>
     </div>
     <div class="row" style="margin-top:10px"><button onclick="saveSettings()"><i class="ti ti-device-floppy"></i> حفظ</button></div>
   </div>`;
 }
 async function saveSettings(){
-  const payload={name:document.getElementById('sName').value.trim(), due_day:Number(document.getElementById('sDue').value), remind_before_days:Number(document.getElementById('sRemind').value), allow_unable:document.getElementById('sUnable').value==='true'};
+  const inv=document.getElementById('sInvite').value.trim();
+  if(inv && !/^https:\/\/chat\.whatsapp\.com\/\S+$/.test(inv)){ say('رابط المجموعة يجب أن يبدأ بـ https://chat.whatsapp.com/', false); return; }
+  const payload={name:document.getElementById('sName').value.trim(), due_day:Number(document.getElementById('sDue').value), remind_before_days:Number(document.getElementById('sRemind').value), allow_unable:document.getElementById('sUnable').value==='true', group_invite: inv || null};
   if(DEMO){ Object.assign(S.cur,payload); say('تم في وضع العرض، ولا يُحفظ.', true); return; }
   const {error}=await sb.from('associations').update(payload).eq('id',S.cur.id);
   if(error){ say('لم يُحفظ: '+error.message, false); return; }
