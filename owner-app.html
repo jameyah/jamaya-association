@@ -449,9 +449,6 @@ function memberSnapshotData(mem){
     guarantors:(S.guarantees||[]).filter(g=>g.member_id===mem.id).map(g=>({name:g.guarantor_name})),
     totals:{due, paid, scheduled:sched, payouts:paidOut, remaining:Math.max(0,sched-paidOut), debt:memberDebtLeft(mem.id)}};
 }
-function guarantorSnapshotData(g){
-  return {guaranteed_name:memberName(g.member_id), period:g.from_month+' إلى '+(g.to_month||curM()), debt:memberDebtLeft(g.member_id), pledge_signed:!!(g.member_signed && g.guarantor_signed)};
-}
 async function publishAccessSnapshots(){
   if(DEMO){ say('وضع العرض: لا يُنشر شيء.', true); return; }
   const accs=S.access||[];
@@ -460,7 +457,6 @@ async function publishAccessSnapshots(){
   for(const a of accs){
     let data=null;
     if(a.role==='member'){ const m=S.members.find(x=>x.id===a.member_id); if(m) data=memberSnapshotData(m); }
-    else { const g=(S.guarantees||[]).find(x=>x.id===a.guarantee_id); if(g) data=guarantorSnapshotData(g); }
     if(data) out.push({access_id:a.id, association_id:S.cur.id, data, updated_at:new Date().toISOString()});
   }
   const {error}=await sb.from('access_snapshots').upsert(out,{onConflict:'access_id'});
@@ -471,13 +467,11 @@ function accessHtml(){
   const acc=S.access||[];
   const st=a=> !a ? 'لا يوجد رمز' : (a.must_change ? 'بانتظار اختيار الرمز الشخصي' : (a.last_login_at ? 'فعّال' : 'اختار رمزه ولم يدخل بعد'));
   const mRows=S.members.map(m=>{ const a=acc.find(x=>x.role==='member'&&x.member_id===m.id); return `<tr><td class="c2">${esc(m.name)}</td><td>${st(a)}</td><td><button class="sec" onclick="createAccess('member','${m.id}',null)"><i class="ti ti-key"></i> ${a?'تجديد الرمز (عند النسيان)':'إنشاء رمز'}</button></td></tr>`; }).join('');
-  const gRows=(S.guarantees||[]).map(g=>{ const a=acc.find(x=>x.role==='guarantor'&&x.guarantee_id===g.id); return `<tr><td class="c2">${esc(g.guarantor_name)} (ضامن ${esc(memberName(g.member_id))})</td><td>${st(a)}</td><td><button class="sec" onclick="createAccess('guarantor',null,'${g.id}')"><i class="ti ti-key"></i> ${a?'تجديد الرمز':'إنشاء رمز'}</button></td></tr>`; }).join('');
   return `<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-door-enter"></i> بوابة الأعضاء والضامنين</h3>
-    <div class="hint">أنشئ رمزا لكل عضو وكل ضامن، وأرسل الرابط مع الرمز المؤقت لصاحبه. يختار صاحب الرمز رمزه الشخصي عند أول دخول، ثم لا يُعرض الرمز المؤقت مرة أخرى. عند النسيان اضغط «تجديد الرمز» فيبطل القديم.</div>
+    <div class="hint">أنشئ رمزا لكل عضو، وأرسل الرابط مع الرمز المؤقت لصاحبه. يختار صاحب الرمز رمزه الشخصي عند أول دخول، ثم لا يُعرض الرمز المؤقت مرة أخرى. عند النسيان اضغط «تجديد الرمز» فيبطل القديم.</div>
     <div class="row" style="margin-top:8px"><button onclick="publishAccessSnapshots()"><i class="ti ti-refresh"></i> نشر بيانات البوابة الآن</button><span class="muted">انشر بعد كل تغيير في الصرف أو الاشتراك أو الدين، حتى يرى صاحب الحساب الأرقام المحدثة.</span></div>
     ${accessBoxHtml()}
     <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th class="c2">العضو</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>${mRows}</tbody></table></div>
-    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th class="c2">الضامن</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>${gRows||'<tr><td colspan="3">لا يوجد ضامنون مسجلون.</td></tr>'}</tbody></table></div>
   </div>`;
 }
 function memberDebtLeft(id){

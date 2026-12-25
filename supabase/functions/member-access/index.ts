@@ -44,6 +44,8 @@ Deno.serve(async (req) => {
 
   const { data: acc } = await sb.from("access_accounts").select("*").eq("id", access_id).maybeSingle();
   if (!acc) return json({ error: "no_access" }, 404);
+  // البوابة للأعضاء فقط. الضامن ليس له حساب ولا يدخل البوابة.
+  if (acc.role !== "member") return json({ error: "no_access" }, 404);
   if ((await sha(normCode(code))) !== acc.code_hash) return json({ error: "bad_code" }, 401);
 
   // أول دخول بالرمز المؤقت: لا يُعرض شيء قبل تغيير الرمز

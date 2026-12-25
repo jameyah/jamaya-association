@@ -95,15 +95,6 @@
     </div>
   </section>
 
-  <!-- بيانات الضامن -->
-  <section id="sGuarantor" class="hidden">
-    <div class="card">
-      <h2>بيانات الضمان</h2>
-      <div class="muted" id="gUpdated"></div>
-      <div class="grid" id="gStats"></div>
-      <div class="note" style="margin-top:12px">هذه البيانات تخصّك كضامن فقط. لا تُعرض فيها أي بيانات أخرى.</div>
-    </div>
-  </section>
 
 </main>
 
@@ -118,7 +109,7 @@ let SIG = { drawn:false, drawing:false };
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:3});
 function esc(t){ const d=document.createElement('div'); d.textContent=String(t==null?'':t); return d.innerHTML; }
-function show(id){ ['sLogin','sSetCode','sMember','sGuarantor'].forEach(x=>$(x).classList.toggle('hidden', x!==id)); }
+function show(id){ ['sLogin','sSetCode','sMember'].forEach(x=>$(x).classList.toggle('hidden', x!==id)); }
 function msg(el, text, ok){ el.innerHTML = '<div class="msg '+(ok?'ok':'err')+'">'+esc(text)+'</div>'; }
 
 async function api(action, extra){
@@ -170,8 +161,7 @@ async function doSetCode(){
 function render(d){
   VIEW = d;
   $('logoutBtn').classList.remove('hidden');
-  if(d.role==='guarantor'){ renderGuarantor(d); show('sGuarantor'); }
-  else { renderMember(d); show('sMember'); }
+  renderMember(d); show('sMember');
 }
 
 function renderMember(d){
@@ -214,16 +204,6 @@ function renderWill(d){
   }
 }
 
-function renderGuarantor(d){
-  const s = d.snapshot || {};
-  $('gUpdated').textContent = d.snapshot_at ? 'آخر تحديث: '+String(d.snapshot_at).slice(0,16).replace('T',' ') : 'لم تُنشر البيانات بعد.';
-  $('gStats').innerHTML = [
-    '<div class="stat">العضو المضمون<b>'+esc(s.guaranteed_name||'—')+'</b></div>',
-    '<div class="stat">الفترة<b>'+esc(s.period||'—')+'</b></div>',
-    '<div class="stat">دين العضو على الجمعية<b>'+fmt(s.debt||0)+' ريال</b></div>',
-    '<div class="stat">التعهد موقّع من الطرفين<b>'+(s.pledge_signed?'نعم':'لا')+'</b></div>'
-  ].join('');
-}
 
 /* توقيع يدوي على الشاشة */
 function initSig(){
