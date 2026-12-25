@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تطبيق العضو</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
+<style>
+  :root { --green:#1f6f54; --green2:#2a9d74; --ink:#1d2b26; --muted:#5f6f69; --line:#d6e2dc; --bg:#f4f7f6; --red:#a32d2d; --amber:#8a5a00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,"Segoe UI",Tahoma,sans-serif; background:var(--bg); color:var(--ink); font-size:20px; }
+  header { background:var(--green); color:#fff; padding:18px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size:22px; margin:0; }
+  main { padding:18px; max-width:520px; margin:auto; }
+  .screen { display:none; }
+  .screen.on { display:block; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:16px; }
+  .big-btn { display:flex; align-items:center; gap:14px; width:100%; min-height:76px; border:none; border-radius:16px; background:var(--green); color:#fff; font-size:22px; padding:16px; margin-bottom:14px; cursor:pointer; text-align:right; }
+  .big-btn.gray { background:#6b7b75; }
+  .big-btn.light { background:#fff; color:var(--green); border:2px solid var(--green); }
+  .big-btn i { font-size:34px; }
+  label { display:block; font-size:18px; margin:12px 0 6px; color:var(--muted); }
+  input, select { width:100%; font-size:22px; padding:14px; border:2px solid var(--line); border-radius:14px; background:#fff; }
+  input:focus { outline:none; border-color:var(--green); }
+  .row { display:flex; gap:12px; }
+  .row > * { flex:1; }
+  .stat { text-align:center; padding:14px 8px; background:var(--bg); border-radius:14px; }
+  .stat b { display:block; font-size:28px; color:var(--green); }
+  .stat span { font-size:16px; color:var(--muted); }
+  .month { display:flex; justify-content:space-between; align-items:center; padding:14px; border-bottom:1px solid var(--line); font-size:20px; }
+  .tag { padding:6px 14px; border-radius:99px; font-size:16px; }
+  .tag.ok { background:#e8f3ef; color:var(--green); }
+  .tag.wait { background:#fff3d6; color:var(--amber); }
+  .tag.due { background:#fbe9e9; color:var(--red); }
+  .back { background:none; border:none; font-size:20px; color:#fff; cursor:pointer; }
+  .msg { font-size:18px; padding:14px; border-radius:14px; margin-top:12px; display:none; }
+  .msg.show { display:block; }
+  .msg.err { background:#fbe9e9; color:var(--red); }
+  .msg.good { background:#e8f3ef; color:var(--green); }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:18px; }
+  .overlay.on { display:flex; }
+  .dialog { background:#fff; border-radius:18px; padding:22px; width:100%; max-width:440px; text-align:center; }
+  .dialog i { font-size:52px; color:var(--green); }
+  .dialog p { font-size:22px; line-height:1.7; margin:12px 0 20px; }
+</style>
+</head>
+<body>
+
+<header>
+  <button class="back" id="backBtn" style="display:none"><i class="ti ti-arrow-right"></i></button>
+  <h1 id="title">تطبيق العضو</h1>
+  <span></span>
+</header>
+
+<main>
+
+  <!-- الشاشة الرئيسية -->
+  <section class="screen on" id="s-home">
+    <div class="card">
+      <p style="margin:0 0 12px">أهلا بك. اختر ما تريد:</p>
+      <button class="big-btn" id="goActivate"><i class="ti ti-key"></i>أول مرة (رمز الدعوة)</button>
+      <button class="big-btn light" id="goLogin"><i class="ti ti-login-2"></i>دخول</button>
+    </div>
+  </section>
+
+  <!-- التفعيل -->
+  <section class="screen" id="s-activate">
+    <div class="card">
+      <label>رمز الجمعية</label>
+      <input id="aSlug" autocomplete="off" placeholder="مثال: test-12m">
+      <label>رمز الدعوة</label>
+      <input id="aCode" autocomplete="off" placeholder="6 أحرف">
+      <label>الرقم السري (من 6 إلى 8 أرقام)</label>
+      <input id="aPin" type="password" inputmode="numeric" maxlength="8">
+      <label>أعد كتابة الرقم السري</label>
+      <input id="aPin2" type="password" inputmode="numeric" maxlength="8">
+      <button class="big-btn" id="aGo" style="margin-top:18px"><i class="ti ti-check"></i>تفعيل</button>
+      <div class="msg" id="aMsg"></div>
+    </div>
+  </section>
+
+  <!-- الدخول -->
+  <section class="screen" id="s-login">
+    <div class="card">
+      <label>رمز الجمعية</label>
+      <input id="lSlug" autocomplete="off">
+      <label>رقم العضوية (الذي وصلك)</label>
+      <input id="lMember" autocomplete="off">
+      <label>الرقم السري</label>
+      <input id="lPin" type="password" inputmode="numeric" maxlength="8">
+      <button class="big-btn" id="lGo" style="margin-top:18px"><i class="ti ti-login-2"></i>دخول</button>
+      <div class="msg" id="lMsg"></div>
+    </div>
+  </section>
+
+  <!-- لوحة العضو -->
+  <section class="screen" id="s-home2">
+    <div class="card">
+      <div style="font-size:18px;color:var(--muted)" id="assocName"></div>
+      <div style="font-size:24px;margin-top:6px">مرحبا بك</div>
+    </div>
+    <div class="row" style="margin-bottom:16px">
+      <div class="stat"><b id="stPaid">—</b><span>المدفوع (ريال)</span></div>
+      <div class="stat"><b id="stRemain">—</b><span>المتبقي (ريال)</span></div>
+    </div>
+    <div class="row" style="margin-bottom:16px">
+      <div class="stat"><b id="stMonth">—</b><span>الشهر الحالي</span></div>
+      <div class="stat"><b id="stProg">—</b><span>تقدم الجمعية</span></div>
+    </div>
+    <button class="big-btn" id="goPay"><i class="ti ti-camera"></i>تسليم الدفعة</button>
+    <button class="big-btn light" id="goMonths"><i class="ti ti-calendar"></i>الأشهر ودفعاتي</button>
+    <button class="big-btn gray" id="logout"><i class="ti ti-logout"></i>خروج</button>
+  </section>
+
+  <!-- الأشهر -->
+  <section class="screen" id="s-months">
+    <div class="card" id="monthsList"></div>
+  </section>
+
+  <!-- تسليم الدفعة -->
+  <section class="screen" id="s-pay">
+    <div class="card">
+      <label>الشهر</label>
+      <select id="pMonth"></select>
+      <label>المبلغ (ريال)</label>
+      <input id="pAmount" type="number" inputmode="decimal" readonly>
+      <label>صورة إيصال التحويل</label>
+      <input id="pFile" type="file" accept="image/*">
+      <button class="big-btn" id="pGo" style="margin-top:18px"><i class="ti ti-send"></i>إرسال الدفعة</button>
+      <div class="msg" id="pMsg"></div>
+    </div>
+  </section>
+
+</main>
+
+<!-- نافذة التأكيد -->
+<div class="overlay" id="confirm">
+  <div class="dialog">
+    <i class="ti ti-alert-circle"></i>
+    <p id="confirmText"></p>
+    <button class="big-btn" id="confirmYes" style="margin-bottom:10px"><i class="ti ti-check"></i>نعم، أرسل</button>
+    <button class="big-btn light" id="confirmNo"><i class="ti ti-x"></i>لا، رجوع</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SB_URL = 'https://sajdslecqsptdnktdniw.supabase.co';
+const SB_KEY = 'sb_publishable_2DCiVO1FlLhrFmcUwyTvNA_v9ICS-WK';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n || 0).toLocaleString('en-US');
+const show = id => {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('on'));
+  $(id).classList.add('on');
+  $('backBtn').style.display = id === 's-home' ? 'none' : '';
+  window.scrollTo(0, 0);
+};
+const msg = (id, text, good) => { const el = $(id); el.textContent = text; el.className = 'msg show ' + (good ? 'good' : 'err'); };
+const clearMsg = id => { $(id).className = 'msg'; $(id).textContent = ''; };
+
+// الرقم السري لا يُحفظ على الجهاز، ويُطلب عند كل دخول. يُحفظ فقط رقم العضوية ورمز الجمعية.
+let saved = JSON.parse(localStorage.getItem('jm_member') || 'null');
+let session = null;
+let pendingAction = null;
+
+function askConfirm(text, action) {
+  $('confirmText').textContent = text;
+  pendingAction = action;
+  $('confirm').classList.add('on');
+}
+$('confirmNo').onclick = () => { $('confirm').classList.remove('on'); pendingAction = null; };
+$('confirmYes').onclick = async () => {
+  $('confirm').classList.remove('on');
+  if (pendingAction) await pendingAction();
+  pendingAction = null;
+};
+
+$('backBtn').onclick = () => show('s-home');
+$('goActivate').onclick = () => { clearMsg('aMsg'); show('s-activate'); };
+$('goLogin').onclick = () => {
+  clearMsg('lMsg');
+  if (saved) { $('lSlug').value = saved.slug; $('lMember').value = saved.member; }
+  $('lSlug').readOnly = !!saved; $('lMember').readOnly = !!saved;
+  show('s-login');
+};
+
+// التفعيل بالرمز
+$('aGo').onclick = () => {
+  const slug = $('aSlug').value.trim().toLowerCase();
+  const code = $('aCode').value.trim().toUpperCase();
+  const pin = $('aPin').value.trim();
+  const pin2 = $('aPin2').value.trim();
+  if (!slug || !code) return msg('aMsg', 'أدخل رمز الجمعية ورمز الدعوة', false);
+  if (!/^[0-9]{6,8}$/.test(pin)) return msg('aMsg', 'الرقم السري يجب أن يكون من 6 إلى 8 أرقام', false);
+  if (pin !== pin2) return msg('aMsg', 'الرقمان السريان غير متطابقين', false);
+  askConfirm('هل تريد تفعيل حسابك بالرقم السري الذي أدخلته؟', async () => {
+    const { data, error } = await sb.rpc('member_activate', { p_slug: slug, p_code: code, p_pin: pin });
+    if (error || !data || !data.ok || !data.member_id) return msg('aMsg', 'رمز الدعوة غير صحيح أو تم استخدامه', false);
+    saved = { slug, member: data.member_id };
+    localStorage.setItem('jm_member', JSON.stringify(saved));
+    $('aCode').value = ''; $('aPin').value = ''; $('aPin2').value = '';
+    msg('aMsg', 'تم التفعيل بنجاح. اضغط «دخول» وأدخل رقمك السري.', true);
+  });
+};
+
+// الدخول
+$('lGo').onclick = async () => {
+  const slug = $('lSlug').value.trim().toLowerCase();
+  const member = $('lMember').value.trim();
+  const pin = $('lPin').value.trim();
+  if (!slug || !member || !pin) return msg('lMsg', 'أكمل جميع الحقول', false);
+  const { data, error } = await sb.rpc('member_login', { p_slug: slug, p_member: member, p_pin: pin });
+  if (error || !data || !data.ok) {
+    const reason = data && data.error;
+    return msg('lMsg', reason === 'locked' ? 'الحساب مقفل بسبب محاولات خاطئة. تواصل مع المسؤول.' : 'بيانات الدخول غير صحيحة', false);
+  }
+  session = { slug, member, pin };
+  saved = { slug, member };
+  localStorage.setItem('jm_member', JSON.stringify(saved));
+  $('lPin').value = '';
+  await loadHome();
+};
+
+async function loadHome() {
+  const { data, error } = await sb.rpc('member_summary', { p_slug: session.slug, p_member: session.member, p_pin: session.pin });
+  if (error || !data || data.ok === false) { logout(); return; }
+  const a = data.association || {}, m = data.money || {};
+  $('title').textContent = a.name || 'تطبيق العضو';
+  $('assocName').textContent = a.name || '';
+  $('stPaid').textContent = fmt(m.paid_subscription);
+  $('stRemain').textContent = fmt(m.remaining_to_date);
+  $('stMonth').textContent = (a.current_month ?? '—') + ' / ' + (a.total_months ?? '—');
+  $('stProg').textContent = (a.progress_percent ?? '—') + '%';
+  show('s-home2');
+}
+
+function logout() {
+  session = null;
+  $('title').textContent = 'تطبيق العضو';
+  show('s-home');
+}
+$('logout').onclick = () => askConfirm('هل تريد الخروج من حسابك؟', async () => logout());
+
+// الأشهر
+$('goMonths').onclick = async () => {
+  const { data } = await sb.rpc('member_payments', { p_slug: session.slug, p_member: session.member, p_pin: session.pin });
+  const list = (data && data.payments) || (Array.isArray(data) ? data : []);
+  const monthRows = list.filter(p => p.kind === 'subscription').sort((x, y) => x.month_index - y.month_index).map(p => {
+    const label = { confirmed: ['مدفوع', 'ok'], pending: ['بانتظار المراجعة', 'wait'], unable: ['لم يدفع', 'due'] }[p.status] || ['لم يُدفع', 'due'];
+    return `<div class="month"><span>الشهر ${p.month_index}</span><span>${fmt(p.amount)} ريال</span><span class="tag ${label[1]}">${label[0]}</span></div>`;
+  });
+  $('monthsList').innerHTML = monthRows.length ? monthRows.join('') : '<p>لا توجد دفعات بعد</p>';
+  show('s-months');
+};
+
+// تسليم الدفعة
+$('goPay').onclick = async () => {
+  clearMsg('pMsg');
+  const { data } = await sb.rpc('member_payments', { p_slug: session.slug, p_member: session.member, p_pin: session.pin });
+  const list = (data && data.payments) || (Array.isArray(data) ? data : []);
+  const open = list.filter(p => p.kind === 'subscription' && p.status !== 'confirmed' && p.status !== 'pending');
+  if (!open.length) { msg('pMsg', 'لا توجد دفعات مستحقة الآن', true); show('s-pay'); return; }
+  $('pMonth').innerHTML = open.map(p => `<option value="${p.month_index}" data-amount="${p.amount}">الشهر ${p.month_index}</option>`).join('');
+  $('pAmount').value = open[0].amount;
+  show('s-pay');
+};
+$('pMonth').onchange = () => { $('pAmount').value = $('pMonth').selectedOptions[0].dataset.amount; };
+
+$('pGo').onclick = () => {
+  const file = $('pFile').files[0];
+  const month = Number($('pMonth').value);
+  const amount = Number($('pAmount').value);
+  if (!file) return msg('pMsg', 'اختر صورة الإيصال أولا', false);
+  askConfirm(`هل تريد إرسال دفعة الشهر ${month} بمبلغ ${fmt(amount)} ريال؟`, async () => {
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+    const path = `${session.slug}/${session.member}/${month}-${Date.now()}.${ext}`;
+    const up = await sb.storage.from('receipts').upload(path, file, { upsert: false });
+    if (up.error) return msg('pMsg', 'تعذر رفع الصورة، حاول مرة أخرى', false);
+    const { data, error } = await sb.rpc('member_submit_payment', {
+      p_slug: session.slug, p_member: session.member, p_pin: session.pin,
+      p_month: month, p_kind: 'subscription', p_amount: amount, p_receipt: path,
+      p_ocr_amount: null, p_ocr_text: null
+    });
+    if (error || !data || !data.ok) return msg('pMsg', 'تعذر إرسال الدفعة', false);
+    msg('pMsg', 'تم إرسال الدفعة، وهي الآن بانتظار المراجعة.', true);
+    $('pFile').value = '';
+  });
+};
+
+// بدء التطبيق: الشاشة الرئيسية، والدخول يطلب الرقم السري دائما
+show('s-home');
+</script>
+</body>
+</html>
