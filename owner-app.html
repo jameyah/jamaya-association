@@ -286,11 +286,11 @@ function renderAssocs(){
 // ---------- الصفحة 2: الأعضاء وبياناتهم ----------
 // رابط واتساب مباشر للعضو برسالة جاهزة، يُفتح من المتصفح مباشرة دون موقع وسيط
 // الرقم العماني (8 أرقام) يأخذ مفتاح 968 تلقائيا. نص الرسالة الافتراضي قابل للتغيير لاحقا.
-function waLink(m){
+function waLink(m, customText){
   let d=String(m.phone||'').replace(/\D/g,'');
   if(!d) return null;
   if(d.length===8) d='968'+d;
-  const text=`السلام عليكم ${m.name}، من ${S.cur.name}.`;
+  const text=customText || `السلام عليكم ${m.name}، من ${S.cur.name}.`;
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;
 }
 
@@ -442,6 +442,8 @@ function renderCollect(){
         <button class="sec" onclick="copyWa()"><i class="ti ti-copy"></i> نسخ النص</button>
       </div>
       <textarea id="waText" rows="7" style="width:100%;margin-top:8px"></textarea>
+      <div class="row" style="margin-top:8px"><button onclick="sendPayWa()"><i class="ti ti-brand-whatsapp"></i> إرسال القسط للعضو عبر واتساب</button></div>
+      <div class="hint">يُرسل نص الإيصال فقط (الرقم والشهر والمبلغ والتاريخ والاسم). لا تُرسل أرقام الحسابات ولا الآيبان.</div>
     </div>`;
   renderCollectTable();
   renderWa();
@@ -516,6 +518,16 @@ function renderWa(){
 المبلغ: ${fmt(p.amount||0)} ريال
 التاريخ: ${dateOf(p.decided_at)}
 الاسم: ${memberName(p.member_id)}`;
+}
+// يفتح واتساب للعضو صاحب الدفعة المختارة، برسالة الإيصال الحالية
+function sendPayWa(){
+  const id=document.getElementById('waPay').value;
+  const p=S.payments.find(x=>x.id===id);
+  if(!p){ say('اختر دفعة مؤكدة أولا.', false); return; }
+  const m=S.members.find(x=>x.id===p.member_id);
+  const link=m && waLink(m, document.getElementById('waText').value);
+  if(!link){ say('هذا العضو ليس له رقم هاتف.', false); return; }
+  window.open(link,'_blank','noopener');
 }
 async function copyWa(){
   const t=document.getElementById('waText').value;
