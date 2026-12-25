@@ -65,6 +65,17 @@
     <div id="setMsg"></div>
   </section>
 
+  <!-- لوحة التوقيع بملء الشاشة -->
+  <div id="sigOverlay" style="display:none;position:fixed;inset:0;background:#fff;z-index:50;flex-direction:column">
+    <div id="sigHint" style="padding:10px;text-align:center;font-weight:bold;color:#17322a">وقّع داخل المساحة البيضاء</div>
+    <canvas id="sigFull" style="flex:1;min-height:0;width:100%;touch-action:none;border-top:1px solid #d9e2dd;border-bottom:1px solid #d9e2dd"></canvas>
+    <div style="display:flex;gap:8px;justify-content:space-between;padding:12px">
+      <button class="sec" onclick="clearFull()"><i class="ti ti-eraser"></i> مسح</button>
+      <button class="sec" onclick="closeSigPad()">إلغاء</button>
+      <button onclick="saveFull()"><i class="ti ti-device-floppy"></i> حفظ التوقيع</button>
+    </div>
+  </div>
+
   <!-- بيانات العضو -->
   <section id="sMember" class="hidden">
     <div class="card">
@@ -191,11 +202,11 @@ function renderWill(d){
     box.innerHTML = '<div class="muted">اقرأ النص كاملا. إن وافقت عليه، وقّع أدناه.</div>'
       + '<pre>'+esc(d.will.content)+'</pre>'
       + '<label style="display:flex;align-items:center;gap:6px;margin-top:8px"><input id="agreeBox" type="checkbox"> قرأت النص وأوافق عليه</label>'
-      + '<div style="margin-top:8px"><label>وقّع بالفأرة أو الشاشة</label><canvas id="sigCanvas" width="420" height="140"></canvas></div>'
-      + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="sec" onclick="clearSig()"><i class="ti ti-eraser"></i> مسح</button>'
-      + '<button onclick="signWill()"><i class="ti ti-signature"></i> إرسال التوقيع</button></div>'
+      + '<div style="margin-top:12px"><button class="sec" onclick="openSigPad()"><i class="ti ti-pencil"></i> وقّع هنا (شاشة كاملة)</button></div>'
+      + '<div id="sigPreview" style="margin-top:8px"></div>'
+      + '<div style="margin-top:10px"><button onclick="signWill()"><i class="ti ti-signature"></i> إرسال التوقيع</button></div>'
       + '<div id="signMsg"></div>';
-    initSig();
+    if(SIG_PNG) $('sigPreview').innerHTML = previewHtml();
   } else if((d.signed||[]).length){
     const last = d.signed[0];
     box.innerHTML = '<div class="msg ok">وقّعت وصيتك. آخر توقيع: '+esc(String(last.member_signed_at||last.signed_at||'').slice(0,16).replace('T',' '))+'</div>';
@@ -205,26 +216,54 @@ function renderWill(d){
 }
 
 
-/* توقيع يدوي على الشاشة */
-function initSig(){
-  const c=$('sigCanvas'); if(!c) return;
-  const g=c.getContext('2d'); g.lineWidth=2.2; g.lineCap='round'; g.strokeStyle='#17322a';
-  const pos=e=>{ const r=c.getBoundingClientRect(); const p=e.touches?e.touches[0]:e; return {x:(p.clientX-r.left)*c.width/r.width, y:(p.clientY-r.top)*c.height/r.height}; };
-  c.addEventListener('pointerdown',e=>{ SIG.drawing=true; const p=pos(e); g.beginPath(); g.moveTo(p.x,p.y); e.preventDefault(); });
-  c.addEventListener('pointermove',e=>{ if(!SIG.drawing) return; const p=pos(e); g.lineTo(p.x,p.y); g.stroke(); SIG.drawn=true; e.preventDefault(); });
-  const stop=()=>{ SIG.drawing=false; };
-  c.addEventListener('pointerup',stop); c.addEventListener('pointerleave',stop); c.addEventListener('pointercancel',stop);
+/* لوحة توقيع بملء الشاشة للهاتف */
+let SIG_PNG = null, FULL_DRAWN = false;
+function previewHtml(){
+  return '<img src="'+SIG_PNG+'" alt="توقيعك" style="max-width:260px;background:#fff;border:1px solid #d9e2dd;border-radius:8px"> <span class="muted">تم التوقيع ✔ ويمكنك إعادته</span>';
 }
-function clearSig(){
-  const c=$('sigCanvas'); if(!c) return;
-  c.getContext('2d').clearRect(0,0,c.width,c.height); SIG.drawn=false;
+function openSigPad(){
+  const o=$('sigOverlay'), c=$('sigFull');
+  o.style.display='flex';
+  const dpr=window.devicePixelRatio||1;
+  const r=c.getBoundingClientRect();
+  c.width=Math.floor(r.width*dpr); c.height=Math.floor(r.height*dpr);
+  const g=c.getContext('2d');
+  g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,c.width,c.height);
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.lineWidth=3; g.lineCap='round'; g.lineJoin='round'; g.strokeStyle='#17322a';
+  FULL_DRAWN=false;
+  $('sigHint').textContent='وقّع داخل المساحة البيضاء';
 }
+function closeSigPad(){ $('sigOverlay').style.display='none'; }
+function clearFull(){
+  const c=$('sigFull'), g=c.getContext('2d');
+  g.save(); g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,c.width,c.height); g.restore();
+  FULL_DRAWN=false;
+}
+function saveFull(){
+  if(!FULL_DRAWN){ $('sigHint').textContent='وقّع أولا ثم اضغط حفظ.'; return; }
+  const c=$('sigFull');
+  const t=document.createElement('canvas'); t.width=c.width; t.height=c.height;
+  const tg=t.getContext('2d'); tg.fillStyle='#ffffff'; tg.fillRect(0,0,t.width,t.height); tg.drawImage(c,0,0);
+  SIG_PNG=t.toDataURL('image/png');
+  SIG.drawn=true;
+  closeSigPad();
+  $('sigPreview').innerHTML=previewHtml();
+}
+(function(){
+  const c=$('sigFull'); let down=false;
+  const pos=e=>{ const r=c.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; };
+  c.addEventListener('pointerdown',e=>{ down=true; const [x,y]=pos(e); const g=c.getContext('2d'); g.beginPath(); g.moveTo(x,y); c.setPointerCapture&&c.setPointerCapture(e.pointerId); e.preventDefault(); });
+  c.addEventListener('pointermove',e=>{ if(!down) return; const [x,y]=pos(e); const g=c.getContext('2d'); g.lineTo(x,y); g.stroke(); FULL_DRAWN=true; e.preventDefault(); });
+  const up=()=>{ down=false; };
+  c.addEventListener('pointerup',up); c.addEventListener('pointercancel',up);
+})();
 
 async function signWill(){
   const agree = $('agreeBox') && $('agreeBox').checked;
   if(!agree){ msg($('signMsg'),'ضع علامة الموافقة أولا.',false); return; }
-  if(!SIG.drawn){ msg($('signMsg'),'وقّع في المربع أولا.',false); return; }
-  const png = $('sigCanvas').toDataURL('image/png');
+  if(!SIG_PNG){ msg($('signMsg'),'افتح لوحة التوقيع ووقّع ثم اضغط حفظ التوقيع.',false); return; }
+  const png = SIG_PNG;
   const r = await api('sign_will', { agree:true, signature_png:png, user_agent:navigator.userAgent });
   if(r.status!==200){ msg($('signMsg'), errText(r.body.error), false); return; }
   render(r.body);
@@ -232,7 +271,7 @@ async function signWill(){
 }
 
 function logout(){
-  CODE=''; VIEW=null; SIG={drawn:false,drawing:false};
+  CODE=''; VIEW=null; SIG={drawn:false,drawing:false}; SIG_PNG=null;
   $('loginCode').value=''; $('logoutBtn').classList.add('hidden');
   show('sLogin');
 }
