@@ -344,6 +344,18 @@ const STATUS_OPTS=[['active','نشط'],['paused','متوقف (لا يدفع ال
 // تغيير حالة العضو: الإيقاف هنا يُظهر استلاماته كمحجوزة، والخروج والوفاة لهما قواعدهما لاحقا
 async function setStatus(id, value){
   const m=S.members.find(x=>x.id===id); if(!m) return;
+  if(value==='closed' || value==='deceased'){
+    if(!confirm('تأكيد: '+(value==='closed'?'خروج العضو':'وفاة العضو')+'؟ يتوقف استحقاقه من شهر الخروج.')){ renderMembers(); return; }
+    const x=Number(prompt('أول شهر لا يدفع فيه (رقم الشهر، من 1 إلى '+curM()+')'));
+    if(!(x>=1 && x<=curM())){ say('رقم الشهر غير صحيح، لم يتغير شيء.', false); renderMembers(); return; }
+    const change={member_id:id, from_month:x, amount:0, approved_at:new Date().toISOString(), note: value==='closed'?'خروج':'وفاة'};
+    if(DEMO){ S.changes.push(change); m.status=value; say('وضع العرض: لم يُحفظ.', true); return renderMembers(); }
+    const {error}=await sb.from('subscription_changes').insert({association_id:S.cur.id, ...change});
+    if(error){ say('لم يُحفظ: '+error.message, false); return; }
+    await savePatch(id, {status:value}, 'تم تسجيل '+(value==='closed'?'الخروج':'الوفاة')+' من الشهر '+x+'.');
+    await loadCurrent(); renderMembers();
+    return;
+  }
   if(value!=='active' && !confirm('تغيير حالة العضو إلى: '+(STATUS_OPTS.find(o=>o[0]===value)||[])[1]+'؟')){ renderMembers(); return; }
   await savePatch(id, {status:value}, 'تم تغيير الحالة.');
   renderMembers();
@@ -447,6 +459,11 @@ function renderSubs(){
   h+=`<tr><td class="c1"></td><td class="c2"><b>المجموع</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
     <td class="cap">${fmt(T.due)}</td><td class="cap">${fmt(T.f)}</td><td class="cap">${fmt(T.s)}</td><td class="cap">${fmt(T.f+T.s)}</td></tr>`;
   h+='</tbody></table></div></div>';
+  const debtRows=S.members.filter(m=>plan.debt && plan.debt[m.id]>0);
+  if(debtRows.length){
+    h+='<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-alert-triangle"></i> ديون على أعضاء (استلم أكثر مما يستحق)</h3>'
+      +debtRows.map(m=>`<div>${esc(m.name)}: <b>${fmt(plan.debt[m.id])}</b> ريال، يُسدَّد من ورثته أو من يكمل مكانه</div>`).join('')+'</div>';
+  }
   if(plan.overflow) h+='<div class="msg err" style="display:block">تنبيه: الاستلامات تتجاوز مدة الجمعية. عدّل المبالغ أو الترتيب.</div>';
   h+=`<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-arrows-exchange"></i> تغيير اشتراك عضو</h3>
       <div class="muted">يطبّق التغيير من الشهر المحدد فقط، والشهور السابقة لا تتغير. يلزم موافقة العضو.</div>
@@ -575,7 +592,7 @@ function renderCollectTable(){
         counts[i]++; paidCount++; paidTotal+=Number(p.amount||0);
         const dbl = sub>0 && Number(p.amount||0) >= 2*sub;
         h+=`<td class="${dbl?'double':'paid'}">${dateOf(p.submitted_at||p.decided_at)}<div class="hint">${fmt(p.amount)}${dbl?' (×2 تعويض)':''}</div></td>`;
-      } else if(i<=dueN && !(p && (p.status==='pending'||p.status==='unable'))){
+      } else if(i<=dueN && subAt(m,i,S.changes||[])>0 && !(p && (p.status==='pending'||p.status==='unable'))){
         h+='<td class="unpaid">غير مسدد</td>';
       } else if(p && p.status==='pending'){
         h+='<td class="in">انتظار</td>';
