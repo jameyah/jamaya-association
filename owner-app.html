@@ -111,7 +111,7 @@ const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const sb = DEMO ? null : supabase.createClient(SB_URL, SB_KEY);
 
 // الحالة العامة
-const S = { assocs: [], cur: null, members: [], payments: [], joined: {}, changed: {}, page: 'assocs', demo: false };
+const S = { assocs: [], cur: null, members: [], payments: [], joined: {}, changed: {}, page: 'assocs', demo: false, overrides: {} };
 
 const fmt = n => Math.round(Number(n||0)).toLocaleString('en-US');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -120,29 +120,44 @@ function say(text, ok){ const el=document.getElementById('pageMsg'); el.textCont
 function monthLabel(startIso, i){ const d=new Date(startIso+'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth()+i); return d.toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'}); }
 const dateOf = iso => iso ? new Date(iso).toLocaleDateString('en-GB',{timeZone:'Asia/Muscat'}) : '—';
 
-// ---------- محرك الهرم: يحسب كل الاستلامات من الاشتراكات وحدها ----------
-// الأعضاء بترتيبهم؛ النصف الأول يملأ الأشهر 1..H بالترتيب، والنصف الثاني يملأ H+1..M معكوسا.
-// كل شهر يستلم حتى قدرته C (مجموع الاشتراكات)، والفائض يرحل للشهر التالي.
-function computePyramid(list, M){
+// ---------- محرك الهرم ----------
+// الاستلامات طابور مرتب: أولا النصف الأول للأعضاء بترتيبهم، ثم النصف الثاني معكوسا (آخر استلام لأول مستلم).
+// مبلغ كل استلام يحدده المسؤول (ويُعدَّل النصف الآخر تلقائيا ليكتمل الاستحقاق)، وعدد الأشهر يحسبه النظام:
+// كل شهر يستلم حتى قدرته C (مجموع الاشتراكات)، والباقي من الاستلام يكمل في الشهر التالي.
+function computePyramid(list, M, ov){
+  ov=ov||{};
   const H=Math.floor(M/2), C=list.reduce((t,m)=>t+Number(m.subscription||0),0);
-  const cell={};
-  if(C<=0 || H<1) return {cell, C, H};
-  const fill=(demands, months)=>{
-    let mi=0, cap=C;
-    for(const d of demands){
-      let amt=d.amt;
-      while(amt>0){
-        const take=Math.min(amt,cap), k=months[mi];
-        cell[k]=cell[k]||{}; cell[k][d.id]=(cell[k][d.id]||0)+take;
-        amt-=take; cap-=take;
-        if(cap===0){ mi++; cap=C; }
-      }
+  const cell={}, amounts={};
+  let overflow=false;
+  if(C<=0 || H<1) return {cell, C, H, amounts, spans:{}, overflow};
+  list.forEach(m=>{
+    const sub=Number(m.subscription||0), total=sub*M;
+    const o1=ov[m.id+'|1'], o2=ov[m.id+'|2'];
+    let a1=sub*H;
+    if(o1!==undefined) a1=o1;
+    else if(o2!==undefined) a1=total-o2;
+    amounts[m.id]={a1, a2:total-a1};
+  });
+  const queue=[
+    ...list.map(m=>({id:m.id, half:1, amt:amounts[m.id].a1})),
+    ...[...list].reverse().map(m=>({id:m.id, half:2, amt:amounts[m.id].a2}))
+  ];
+  const spans={};
+  let mi=1, cap=C;
+  for(const d of queue){
+    let amt=d.amt;
+    const key=d.id+'|'+d.half;
+    while(amt>0){
+      if(mi>M){ overflow=true; break; }
+      const take=Math.min(amt,cap);
+      cell[mi]=cell[mi]||{}; cell[mi][d.id]=(cell[mi][d.id]||0)+take;
+      spans[key]=spans[key]||{from:mi,to:mi};
+      spans[key].to=mi;
+      amt-=take; cap-=take;
+      if(cap===0){ mi++; cap=C; }
     }
-  };
-  const first=list.map(m=>({id:m.id, amt:Number(m.subscription||0)*H}));
-  fill(first, Array.from({length:H},(_,i)=>i+1));
-  fill([...first].reverse(), Array.from({length:H},(_,i)=>H+i+1));
-  return {cell, C, H};
+  }
+  return {cell, C, H, amounts, spans, overflow};
 }
 
 // استلامات كل عضو: قائمة (شهر، مبلغ) مرتبة
@@ -186,7 +201,7 @@ async function loadCurrent(){
 function memberName(id){ const m=S.members.find(x=>x.id===id); return m?m.name:'(عضو محذوف)'; }
 function receiptNo(p){ return 'R-'+String(p.id).slice(0,8).toUpperCase(); }
 function curM(){ return S.cur.months||60; }
-function curPlan(){ const M=curM(); return computePyramid(S.members, M); }
+function curPlan(){ const M=curM(); return computePyramid(S.members, M, S.overrides); }
 
 // ---------- التنقل ----------
 const PAGES = {
@@ -275,10 +290,23 @@ function renderMembers(){
 
 // ---------- الصفحة 3: الاشتراكات والاستلامات ----------
 // نطاق أشهر الاستلام لكل نصف (مثلا: من شهر 1 إلى شهر 2)
-function monthRange(list){
-  if(!list.length) return '—';
-  const a=list[0].month, b=list[list.length-1].month;
-  return a===b ? `شهر ${a}` : `من شهر ${a} إلى ${b}`;
+function spanText(sp){
+  if(!sp) return '—';
+  return sp.from===sp.to ? `شهر ${sp.from}` : `من شهر ${sp.from} إلى ${sp.to}`;
+}
+
+function setReceipt(id, half, value){
+  const m=S.members.find(x=>x.id===id); if(!m) return;
+  const v=Number(value), total=Number(m.subscription||0)*curM();
+  if(!(v>=0) || v>total){ say('المبلغ يجب أن يكون بين 0 و'+fmt(total)+' ريال.', false); renderSubs(); return; }
+  S.overrides[id+'|'+half]=v;
+  // النصف الآخر يُعدَّل تلقائيا ليكتمل الاستحقاق
+  delete S.overrides[id+'|'+(half===1?2:1)];
+  S.overrides[id+'|'+half]=v;
+  const plan=curPlan();
+  if(plan.overflow) say('تنبيه: الاستلامات تتجاوز مدة الجمعية. عدّل المبالغ.', false);
+  else say('تم تحديث الاستلام. الأشهر محسوبة حسب قدرة الجمعية.', true);
+  renderSubs();
 }
 
 function renderSubs(){
@@ -299,14 +327,16 @@ function renderSubs(){
   let T={due:0,f:0,s:0};
   S.members.forEach((m,idx)=>{
     const r=rec[m.id]||[];
-    const first=r.filter(x=>x.month<=H), second=r.filter(x=>x.month>H);
-    const fSum=first.reduce((t,x)=>t+x.amount,0), sSum=second.reduce((t,x)=>t+x.amount,0);
+    const am=plan.amounts[m.id]||{a1:0,a2:0};
     const due=Number(m.subscription||0)*M;
-    T.due+=due; T.f+=fSum; T.s+=sSum;
+    T.due+=due; T.f+=am.a1; T.s+=am.a2;
     h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${esc(m.phone||'—')}</td>
       <td><input class="sub" type="number" min="0" value="${Number(m.subscription||0)}" onchange="saveSub('${m.id}',this.value)"></td>
-      <td>${monthRange(first)}</td><td>${monthRange(second)}</td><td>${r.length}</td>
-      <td class="total">${fmt(due)}</td><td class="total">${fmt(fSum)}</td><td class="total">${fmt(sSum)}</td><td class="total">${fmt(fSum+sSum)}</td></tr>`;
+      <td>${spanText(plan.spans[m.id+'|1'])}</td><td>${spanText(plan.spans[m.id+'|2'])}</td><td>${r.length}</td>
+      <td class="total">${fmt(due)}</td>
+      <td><input class="sub" style="width:90px" type="number" min="0" value="${am.a1}" onchange="setReceipt('${m.id}',1,this.value)"></td>
+      <td><input class="sub" style="width:90px" type="number" min="0" value="${am.a2}" onchange="setReceipt('${m.id}',2,this.value)"></td>
+      <td class="total">${fmt(am.a1+am.a2)}</td></tr>`;
   });
   h+=`<tr><td class="c1"></td><td class="c2"><b>المجموع</b></td><td></td><td></td><td></td><td></td><td></td>
     <td class="cap">${fmt(T.due)}</td><td class="cap">${fmt(T.f)}</td><td class="cap">${fmt(T.s)}</td><td class="cap">${fmt(T.f+T.s)}</td></tr>`;
