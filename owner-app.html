@@ -370,6 +370,42 @@ async function setStatus(id, value){
 // الضمان والتعهد: كل عضو له ضامن وتعهد موقّع منه ومن الضامن، لفترة محددة، ينتهي بانتهاء الجمعية
 // الهوية والتوقيع: صورة شخصية (سيلفي)، وصورة البطاقة، وتاريخ انتهائها، وتوقيع مرسوم
 // الملفات تُحفظ بشكل خاص. التوقيع داخل التطبيق لا يغني عن الإجراء القانوني المعتمد في البلد.
+// كشف حساب العضو: ما يستحقه، وما دفعه، وما جُدول له من استلام، وما عليه من دين
+let STATEMENT_MEMBER=null;
+function statementHtml(){
+  const M=curM();
+  const mem=S.members.find(x=>x.id===STATEMENT_MEMBER) || S.members[0];
+  if(!mem) return '';
+  const plan=curPlan();
+  const rowsArr=[]; let E=0, paid=0, sched=0;
+  for(let i=1;i<=M;i++){
+    const due=subAt(mem,i,S.changes||[]);
+    const pay=S.payments.filter(p=>p.member_id===mem.id && p.kind==='subscription' && p.status==='confirmed' && p.month_index===i).reduce((t,p)=>t+Number(p.amount||0),0);
+    const rc=(plan.cell[i]&&plan.cell[i][mem.id])||0;
+    E+=due; paid+=pay; sched+=rc;
+    rowsArr.push(`<tr><td>${i}</td><td>${monthLabel(S.cur.start_month||'2022-10-01',i-1)}</td><td>${fmt(due)}</td><td>${pay?fmt(pay):'—'}</td><td>${rc?fmt(rc):'—'}</td></tr>`);
+  }
+  const debt=Math.max(0,(plan.debt&&plan.debt[mem.id]||0)-(S.debtPay||[]).filter(x=>x.member_id===mem.id).reduce((t,x)=>t+Number(x.amount||0),0));
+  const st=(STATUS_OPTS.find(o=>o[0]===(mem.status||'active'))||[])[1]||'';
+  return `<div class="card" id="statement">
+    <h3 style="margin:0 0 8px"><i class="ti ti-file-invoice"></i> كشف حساب العضو</h3>
+    <div class="row">
+      <div><label>العضو</label><select id="stMember" onchange="STATEMENT_MEMBER=this.value;renderMembers()" style="min-width:200px">${S.members.map(m=>`<option value="${m.id}" ${m.id===mem.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>
+      <div class="muted">الحالة: <b>${st}</b></div>
+      <button class="sec" onclick="window.print()"><i class="ti ti-printer"></i> طباعة الكشف</button>
+    </div>
+    <div class="row muted" style="margin-top:8px">
+      <span>المستحق الكلي: <b>${fmt(E)}</b> ريال</span>
+      <span>· المدفوع منه: <b>${fmt(paid)}</b> ريال</span>
+      <span>· الاستلام المجدول له: <b>${fmt(sched)}</b> ريال</span>
+      <span>· الدين عليه: <b>${fmt(debt)}</b> ريال</span>
+    </div>
+    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>الشهر</th><th>التاريخ</th><th>الاشتراك المستحق</th><th>المدفوع</th><th>الاستلام المجدول</th></tr></thead>
+      <tbody>${rowsArr.join('')}</tbody></table></div>
+    <div class="hint">الاستلام المجدول يُحسب من الجدول، والصرف الفعلي لم يُسجَّل بعد في التطبيق.</div>
+  </div>`;
+}
+
 function identityHtml(){
   return `<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-id"></i> الهوية والتوقيع</h3>
     <div class="muted">تُحفظ الملفات بشكل خاص، ولا يراها إلا المسؤول. للاعتماد القانوني للتوقيع والوصية، استشر مختصا معتمدا.</div>
@@ -499,6 +535,7 @@ function renderMembers(){
   });
   h+='</tbody></table></div></div>';
   h+='<div class="hint">إضافة عضو وتعديل بياناته من هنا لم تُبنَ بعد.</div>';
+  h+=statementHtml();
   h+=guaranteesHtml();
   initSigPad();
   box.innerHTML=h;
