@@ -60,6 +60,29 @@
   .login{max-width:420px;margin:60px auto}
   .hint{font-size:12px;color:var(--mut)}
   @media (max-width:760px){aside{width:64px;padding:8px 4px}aside .brand,.nav span{display:none}.nav{justify-content:center}}
+  /* ---- تخطيط الهاتف: قائمة سفلية، وجداول قابلة للتمرير مع تثبيت الاسم ---- */
+  @media (max-width:700px){
+    .layout{flex-direction:column}
+    aside{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;height:auto;flex-direction:row;padding:4px 2px;gap:0;z-index:30;justify-content:space-around;box-shadow:0 -2px 8px rgba(0,0,0,.15)}
+    aside .brand{display:none}
+    aside .nav{width:auto;flex:1;flex-direction:column;justify-content:center;gap:2px;padding:6px 2px;font-size:11px;text-align:center;border-radius:6px}
+    aside .nav span{display:block;line-height:1.2}
+    aside .nav i{font-size:22px}
+    aside .nav.bottom{margin-top:0}
+    main{padding:10px 8px 96px}
+    .top h1{font-size:17px}
+    .top{margin-bottom:8px}
+    .card{padding:10px}
+    .cards{grid-template-columns:1fr}
+    .sheet{max-height:62vh}
+    table.xl{font-size:13px}
+    table.xl th,table.xl td{padding:6px 8px;min-width:60px}
+    table.xl .c2{min-width:150px}
+    table.xl td.c1,table.xl th.c1{min-width:40px}
+    input,select,textarea{font-size:16px!important;max-width:100%!important}
+    button{padding:10px 12px}
+    .row{gap:6px}
+  }
 </style>
 </head>
 <body>
