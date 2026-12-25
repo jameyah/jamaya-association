@@ -412,13 +412,14 @@ function renderCollect(){
   const box=document.getElementById('p-collect');
   const pend=S.payments.filter(p=>p.status==='pending');
   const st={pending:'بانتظار التأكيد',confirmed:'مؤكد',rejected:'مرفوض',unable:'لا أستطيع الدفع'};
-  let pendHtml='<div class="sheet"><table class="xl"><thead><tr><th>رقم الإيصال</th><th class="c2">الاسم</th><th>الشهر</th><th>المبلغ المقروء</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>';
-  if(!S.payments.length) pendHtml+='<tr><td colspan="6">لا توجد دفعات بعد.</td></tr>';
+  let pendHtml='<div class="sheet"><table class="xl"><thead><tr><th>رقم الإيصال</th><th class="c2">الاسم</th><th>الشهر</th><th>المبلغ المقروء</th><th>تاريخ الإيصال</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>';
+  if(!S.payments.length) pendHtml+='<tr><td colspan="7">لا توجد دفعات بعد.</td></tr>';
   S.payments.forEach(p=>{
     pendHtml+=`<tr><td>${receiptNo(p)}</td><td class="c2">${esc(memberName(p.member_id))}</td><td>${p.month_index}</td>
       <td>${p.ocr_amount!=null?fmt(p.ocr_amount):'—'}</td>
+      <td>${p.submitted_at?dateOf(p.submitted_at):'—'}</td>
       <td><span class="pill ${p.status==='confirmed'?'p-ok':p.status==='pending'?'p-wait':'p-no'}">${st[p.status]||p.status}</span></td>
-      <td>${p.receipt_path?`<button class="sec" onclick="viewReceipt('${p.id}')"><i class="ti ti-file"></i> عرض الإيصال</button> `:''}${p.status==='pending'?`<button onclick="decide('${p.id}','confirmed')"><i class="ti ti-check"></i> تأكيد</button> <button class="warn" onclick="decide('${p.id}','rejected')"><i class="ti ti-x"></i> رفض</button>`:''}</td></tr>`;
+      <td>${p.receipt_path?`<button class="sec" onclick="viewReceipt('${p.id}')"><i class="ti ti-file"></i> عرض الإيصال</button> `:''}${p.status==='confirmed'?`<button class="sec" onclick="shareToGroup('${p.id}')"><i class="ti ti-brand-whatsapp"></i> إرسال للمجموعة</button> `:''}${p.status==='pending'?`<button onclick="decide('${p.id}','confirmed')"><i class="ti ti-check"></i> تأكيد</button> <button class="warn" onclick="decide('${p.id}','rejected')"><i class="ti ti-x"></i> رفض</button>`:''}</td></tr>`;
   });
   pendHtml+='</tbody></table></div>';
 
@@ -503,6 +504,50 @@ function renderCollectTable(){
 }
 
 // يرفع الإيصال إلى المخزن الخاص، ثم يسجل الدفعة بانتظار التأكيد
+// ---------- قراءة الإيصال ----------
+const PDFJS_URL='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+const PDFJS_WORKER='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+const TESS_URL='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+const _loaded={};
+function loadScript(url){
+  if(_loaded[url]) return _loaded[url];
+  return _loaded[url]=new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src=url; sc.onload=res; sc.onerror=()=>rej(new Error('تعذّر تحميل أداة القراءة')); document.head.appendChild(sc); });
+}
+// يستخرج المبلغ والتاريخ والمرجع من نص الإيصال (يدعم الأرقام العربية)
+function parseReceiptText(raw){
+  const t=String(raw||'').replace(/[٠-٩]/g,d=>'0123456789'[d.charCodeAt(0)-1632]).replace(/∶/g,':');
+  const out={amount:null, date:null, ref:null};
+  let m=t.match(/(?:OMR|ر\.?\s?ع\.?|ريال|Amount|المبلغ)[^0-9]{0,15}([0-9]{1,6}(?:[.,][0-9]{1,3})?)/i) || t.match(/\b([0-9]{1,6}\.[0-9]{3})\b/);
+  if(m) out.amount=Number(m[1].replace(',','.'));
+  m=t.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:[^\d\n]{0,6}(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?/i);
+  if(m){
+    let h=Number(m[4]||0); const ap=(m[7]||'').toUpperCase();
+    if(ap==='PM' && h<12) h+=12; if(ap==='AM' && h===12) h=0;
+    const pad=x=>String(x).padStart(2,'0');
+    out.date=`${m[3]}-${pad(m[2])}-${pad(m[1])}T${pad(h)}:${pad(m[5]||0)}:${pad(m[6]||0)}+04:00`;
+  }
+  m=t.match(/(LFT[A-Z0-9]{6,})/) || t.match(/(?:الرقم المرجعي|Reference|Transaction Number|رقم العملية)[^0-9A-Za-z]{0,20}([A-Za-z0-9]{6,})/i);
+  if(m) out.ref=m[1];
+  return out;
+}
+// يقرأ نص الملف: PDF بطبقة النص، والصورة بالتعرف الضوئي
+async function readReceiptFile(file){
+  let text='';
+  try{
+    if(file.type==='application/pdf'){
+      await loadScript(PDFJS_URL);
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS_WORKER;
+      const pdf=await window.pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise;
+      for(let i=1;i<=pdf.numPages;i++){ const pg=await pdf.getPage(i); const c=await pg.getTextContent(); text+=c.items.map(x=>x.str).join(' ')+'\n'; }
+    } else {
+      await loadScript(TESS_URL);
+      const r=await window.Tesseract.recognize(file,'eng');
+      text=r.data.text;
+    }
+  }catch(e){ return {text:'', amount:null, date:null, ref:null, error:e.message}; }
+  return {text, ...parseReceiptText(text)};
+}
+
 async function uploadReceipt(){
   const memberId=document.getElementById('upMember').value;
   const month=Number(document.getElementById('upMonth').value);
@@ -514,13 +559,18 @@ async function uploadReceipt(){
   if(!file){ say('اختر ملف الإيصال.', false); return; }
   if(file.size>5*1024*1024){ say('الملف أكبر من 5 ميغابايت.', false); return; }
   if(DEMO){ S.payments.push({id:'demo-'+Date.now(), member_id:memberId, month_index:month, kind:'subscription', status:'pending', amount, receipt_path:null, submitted_at:new Date().toISOString()}); say('وضع العرض: لم يُرفع شيء.', true); return renderCollect(); }
+  say('جارٍ قراءة الإيصال...', true);
+  const rd=await readReceiptFile(file);
+  const finalAmount = amount>0 ? amount : (rd.amount||0);
+  if(!(finalAmount>0)){ say('لم أجد المبلغ في الإيصال، أدخله يدويا.', false); return; }
+  const mismatch = rd.amount!=null && Math.abs(rd.amount-amount)>0.0005 && amount>0;
   const safe=file.name.replace(/[^A-Za-z0-9._-]/g,'_');
   const path=`${S.cur.id}/${memberId}/${Date.now()}-${safe}`;
   const up=await sb.storage.from('receipts').upload(path, file, {contentType:file.type, upsert:false});
   if(up.error){ say('لم يُرفع الملف: '+up.error.message, false); return; }
-  const {error}=await sb.from('payments').insert({association_id:S.cur.id, member_id:memberId, month_index:month, kind:'subscription', status:'pending', amount, receipt_path:path, submitted_at:new Date().toISOString()});
+  const {error}=await sb.from('payments').insert({association_id:S.cur.id, member_id:memberId, month_index:month, kind:'subscription', status:'pending', amount:finalAmount, receipt_path:path, ocr_amount:rd.amount, ocr_text:(rd.ref?'المرجع: '+rd.ref+'\n':'')+String(rd.text||'').slice(0,1500), submitted_at: rd.date || new Date().toISOString()});
   if(error){ say('رُفع الملف لكن لم تُسجل الدفعة: '+error.message, false); return; }
-  say('تم الرفع. الدفعة بانتظار تأكيدك.', true);
+  say(mismatch ? 'تم الرفع، لكن المبلغ المكتوب يختلف عن المقروء ('+fmt(rd.amount)+'). راجعه قبل التأكيد.' : 'تم الرفع. الدفعة بانتظار تأكيدك.', !mismatch);
   await loadCurrent();
   renderCollect();
 }
@@ -580,6 +630,25 @@ async function copyAndOpenGroup(){
   await copyWa();
   window.open(S.cur.group_invite,'_blank','noopener');
 }
+// يرسل الإيصال ونص البيانات إلى المجموعة عبر نافذة المشاركة في الجهاز (تختار المجموعة بنفسك)
+async function shareToGroup(id){
+  const p=S.payments.find(x=>x.id===id);
+  if(!p) return;
+  const text=`تم استلام القسط ✅\nالجمعية: ${S.cur.name}\nرقم الإيصال: ${receiptNo(p)}\nالشهر: ${p.month_index}\nالمبلغ: ${fmt(p.amount||0)} ريال\nالتاريخ: ${dateOf(p.submitted_at)}\nالاسم: ${memberName(p.member_id)}`;
+  let file=null;
+  if(p.receipt_path && !DEMO){
+    const {data,error}=await sb.storage.from('receipts').createSignedUrl(p.receipt_path, 300);
+    if(!error){ const b=await fetch(data.signedUrl).then(r=>r.blob()); file=new File([b], 'receipt-'+receiptNo(p)+(p.receipt_path.endsWith('.pdf')?'.pdf':'.jpg'), {type:b.type}); }
+  }
+  if(navigator.share && (!file || navigator.canShare({files:[file]}))){
+    try{ await navigator.share(file?{files:[file], text}:{text}); say('اختر مجموعة الجمعية من النافذة.', true); return; }
+    catch(e){ if(e.name==='AbortError') return; }
+  }
+  try{ await navigator.clipboard.writeText(text); }catch(e){}
+  if(S.cur.group_invite) window.open(S.cur.group_invite,'_blank','noopener');
+  say('المتصفح لا يدعم المشاركة المباشرة. تم نسخ النص، والصق البيانات في المجموعة مع الإيصال.', false);
+}
+
 async function copyWa(){
   const t=document.getElementById('waText').value;
   if(!t){ say('لا يوجد نص للنسخ.', false); return; }
