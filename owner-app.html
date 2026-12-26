@@ -255,7 +255,7 @@ function receiptsOf(cell, M){
 async function loadAssocs(){
   if(DEMO){ S.assocs=[DEMO_ASSOC]; S.isPlatform=true; S.canCreate=true; S.creators=[]; return; }
   const {data,error}=await sb.from('associations')
-    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at,group_invite,share_value,share_split,share_order')
+    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at,group_invite,share_value,share_split,share_order,share_solo')
     .order('created_at');
   if(error){ say('تعذر تحميل الجمعيات: '+error.message,false); return; }
   S.assocs=data||[];
@@ -1023,10 +1023,26 @@ async function saveShareMember(mid, raw){
   if(!(Math.round(v)===v && v>=1)){ say('عدد الأسهم رقم صحيح 1 أو أكثر.', false); return; }
   return savePatch(mid, {shares:v, subscription:v*val}, 'تم حفظ عدد أسهم العضو.');
 }
+async function saveShareSolo(on){
+  const shared=new Set();
+  const counts={}; (S.roles||[]).forEach(r=>{ counts[r.role_no]=(counts[r.role_no]||0)+1; });
+  if(on && Object.values(counts).some(c=>c>1)){ say('توجد أدوار مشتركة. افصلها أولا ثم فعّل وضع الأمان.', false); return renderShares(); }
+  if(DEMO){ S.cur.share_solo=on; return renderShares(); }
+  const {error}=await sb.from('associations').update({share_solo:on}).eq('id',S.cur.id);
+  if(error){ say('لم يُحفظ: '+error.message, false); return renderShares(); }
+  await loadAssocs(); S.cur=S.assocs.find(a=>a.id===S.cur.id)||S.cur;
+  say(on?'تم تفعيل وضع الأمان: كل دور لشخص واحد.':'أُلغي وضع الأمان.', true);
+  renderShares();
+}
 async function saveRole(id, field, value){
   const v = field==='member_id' ? value : Number(value);
   if(field==='role_no' && !(Number.isInteger(v) && v>=1)){ say('رقم الدور رقم صحيح 1 أو أكثر.', false); return renderShares(); }
   if(field==='amount' && !(v>0)){ say('المبلغ يجب أن يكون أكبر من صفر.', false); return renderShares(); }
+  if(S.cur.share_solo && (field==='role_no' || field==='member_id')){
+    const cur=(S.roles||[]).find(r=>r.id===id); if(!cur) return renderShares();
+    const newNo = field==='role_no' ? v : cur.role_no;
+    if((S.roles||[]).some(r=>r.id!==id && Number(r.role_no)===Number(newNo))){ say('وضع الأمان: هذا الدور مستخدم لشخص آخر. اختر رقما آخر.', false); return renderShares(); }
+  }
   if(DEMO){ const r=S.roles.find(x=>x.id===id); if(r) r[field]=v; say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
   const {error}=await sb.from('payout_roles').update({[field]:v}).eq('id',id);
   if(error){ say('لم يُحفظ: '+error.message, false); return renderShares(); }
@@ -1122,7 +1138,8 @@ function renderShares(){
       : diff>0 ? `<span class="bad">فائض غير موزع: ${fmt(diff)} ريال. أضف استلامات أو ارفع المبالغ.</span>`
       : `<span class="bad">الاستلامات أكثر من المتوقع بـ ${fmt(-diff)} ريال. عدّل المبالغ.</span>`;
     h+=`<div class="card"><h3 style="margin:0 0 8px">أدوار الاستلام</h3>
-      <div class="muted">رقم الدور يحدد الترتيب. نفس الرقم لأكثر من عضو يعني أنهم يشتركون في الدور، ويُقسم المبلغ حسب مبلغ كل واحد.</div>
+      <div class="row"><label style="cursor:pointer"><input type="checkbox" ${S.cur.share_solo?'checked':''} onchange="saveShareSolo(this.checked)"> وضع الأمان: كل دور لشخص واحد فقط</label></div>
+      <div class="muted">رقم الدور يحدد الترتيب. ${S.cur.share_solo?'في وضع الأمان لا يشترك أحد في دور، ويأخذ كل شخص مبلغه كاملا، ويُصرف للتالي ما تبقى من المجمّع.':'نفس الرقم لأكثر من عضو يعني أنهم يشتركون في الدور، ويُقسم المبلغ حسب مبلغ كل واحد.'}</div>
       <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>الدور</th><th class="c2">العضو</th><th>مبلغ الاستلام</th><th>إجراء</th></tr></thead><tbody>`;
     roles.forEach(r=>{
       h+=`<tr><td><input type="number" min="1" step="1" value="${r.role_no}" style="width:70px" onchange="saveRole('${r.id}','role_no',this.value)"></td>
