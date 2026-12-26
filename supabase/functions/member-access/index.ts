@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
   // أول دخول بالرمز المؤقت: لا يُعرض شيء قبل تغيير الرمز
   if (action === "set_code") {
     const nc = normCode(body.new_code);
-    if (nc.length < 8 || nc === normCode(code)) return json({ error: "weak_code" }, 400);
+    if (nc.length < 6 || nc === normCode(code)) return json({ error: "weak_code" }, 400);
     await sb.from("access_accounts").update({ code_hash: await sha(nc), must_change: false, last_login_at: new Date().toISOString() }).eq("id", acc.id);
     return json(await accountView({ ...acc, must_change: false }));
   }

@@ -58,7 +58,7 @@
   <!-- أول دخول: تغيير الرمز -->
   <section id="sSetCode" class="card hidden">
     <h2>أول دخول: اختر رمزك الشخصي</h2>
-    <div class="muted">الرمز الذي وصلك مؤقت، ويجب أن تستبدله برمز تختاره أنت قبل المتابعة. اختر 8 أحرف أو أكثر، ولا تنسه.</div>
+    <div class="muted">الرمز الذي وصلك مؤقت، ويجب أن تستبدله برمز تختاره أنت قبل المتابعة. اختر 6 أحرف أو أكثر، ولا تنسه.</div>
     <div style="margin-top:10px"><label for="newCode1">رمزك الجديد</label><input id="newCode1" type="text" dir="ltr" autocomplete="off" maxlength="20"></div>
     <div style="margin-top:8px"><label for="newCode2">أعد كتابة الرمز الجديد</label><input id="newCode2" type="text" dir="ltr" autocomplete="off" maxlength="20"></div>
     <div style="margin-top:12px"><button onclick="doSetCode()"><i class="ti ti-key"></i> حفظ الرمز والمتابعة</button></div>
@@ -148,7 +148,7 @@ function errText(e){
     no_access:'هذا الرابط غير صالح أو ألغاه المسؤول.',
     bad_code:'الرمز غير صحيح.',
     network:'تعذّر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.',
-    weak_code:'الرمز الجديد قصير (8 أحرف على الأقل) أو مطابق للرمز المؤقت.',
+    weak_code:'الرمز الجديد قصير (6 أحرف على الأقل) أو مطابق للرمز المؤقت.',
     daily_limit:'وصلت إلى الحد اليومي (3 إيصالات في 24 ساعة). حاول لاحقا.',
     locked:'تم إيقاف الدخول مؤقتا بسبب محاولات خاطئة كثيرة. حاول بعد 15 دقيقة.',
     bad_month:'الشهر غير صحيح.',
@@ -174,7 +174,7 @@ async function doLogin(){
 
 async function doSetCode(){
   const a=$('newCode1').value.trim(), b=$('newCode2').value.trim();
-  if(a.length<8){ msg($('setMsg'),'الرمز الجديد يجب أن يكون 8 أحرف أو أكثر.',false); return; }
+  if(a.length<6){ msg($('setMsg'),'الرمز الجديد يجب أن يكون 6 أحرف أو أكثر.',false); return; }
   if(a!==b){ msg($('setMsg'),'الرمزان غير متطابقين.',false); return; }
   const r = await api('set_code', { new_code:a });
   if(r.status!==200){ msg($('setMsg'), errText(r.body.error), false); return; }
