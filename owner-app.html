@@ -253,12 +253,37 @@ function receiptsOf(cell, M){
 
 // ---------- تحميل البيانات ----------
 async function loadAssocs(){
-  if(DEMO){ S.assocs=[DEMO_ASSOC]; return; }
+  if(DEMO){ S.assocs=[DEMO_ASSOC]; S.isPlatform=true; S.canCreate=true; S.creators=[]; return; }
   const {data,error}=await sb.from('associations')
     .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at,group_invite')
     .order('created_at');
   if(error){ say('تعذر تحميل الجمعيات: '+error.message,false); return; }
   S.assocs=data||[];
+  // هل هذا الحساب مالك المنصة؟ وهل يملك صلاحية تكوين جمعية؟
+  const {data:pa}=await sb.from('platform_admins').select('user_id').maybeSingle();
+  S.isPlatform=!!pa;
+  const {data:cr}=await sb.from('association_creators').select('user_id,email,granted_at').order('granted_at');
+  S.creators=cr||[];
+  const me=(await sb.auth.getUser()).data.user;
+  S.canCreate=S.isPlatform || S.creators.some(c=>me && c.user_id===me.id);
+}
+async function grantCreator(){
+  const email=document.getElementById('crEmail').value.trim();
+  if(!email){ say('اكتب بريد الشخص الذي تمنحه الصلاحية.', false); return; }
+  if(DEMO){ say('وضع العرض: لا تُمنح صلاحية.', true); return; }
+  const {error}=await sb.rpc('grant_association_creator', {p_email:email});
+  if(error){ say('لم تُمنح الصلاحية: '+error.message, false); return; }
+  say('تم منح الصلاحية. يستطيع الآن تكوين جمعية وإدارتها.', true);
+  document.getElementById('crEmail').value='';
+  await loadAssocs(); renderAssocs();
+}
+async function revokeCreator(uid, email){
+  if(!confirm('سحب صلاحية تكوين الجمعيات من: '+email+'؟\nالجمعيات التي كوّنها تبقى كما هي ولا تُحذف.')) return;
+  if(DEMO){ say('وضع العرض: لا يُسحب شيء.', true); return; }
+  const {error}=await sb.rpc('revoke_association_creator', {p_user:uid});
+  if(error){ say('لم تُسحب الصلاحية: '+error.message, false); return; }
+  say('تم سحب الصلاحية.', true);
+  await loadAssocs(); renderAssocs();
 }
 
 async function loadCurrent(){
@@ -349,7 +374,7 @@ async function enter(){
 // ---------- الصفحة 1: الجمعيات ----------
 function renderAssocs(){
   const box=document.getElementById('p-assocs');
-  const createCard = `<div class="card">
+  const createCard = !S.canCreate ? '' : `<div class="card">
     <h3 style="margin:0 0 8px"><i class="ti ti-building-plus"></i> تكوين جمعية جديدة</h3>
     <div class="muted">أنت تصبح مسؤول الجمعية التي تكونها، وتدير أعضاءها وبياناتها بنفسك.</div>
     <div class="row" style="margin-top:8px">
@@ -364,8 +389,16 @@ function renderAssocs(){
       <button onclick="createAssoc()"><i class="ti ti-device-floppy"></i> تكوين الجمعية</button>
     </div>
   </div>`;
-  if(!S.assocs.length){ box.innerHTML=createCard+'<div class="card muted">لا توجد جمعيات مرتبطة بحسابك.</div>'; return; }
-  box.innerHTML=createCard+'<div class="cards">'+S.assocs.map(a=>`
+  const grantCard = !S.isPlatform ? '' : `<div class="card">
+    <h3 style="margin:0 0 8px"><i class="ti ti-user-star"></i> من يستطيع تكوين جمعيات</h3>
+    <div class="muted">امنح الصلاحية لشخص له حساب في التطبيق. يكوّن جمعيات يديرها بنفسه، ولا يرى جمعيات غيره.</div>
+    <div class="row" style="margin-top:8px"><div><label>بريد الشخص</label><input id="crEmail" dir="ltr" style="width:260px"></div>
+      <button onclick="grantCreator()"><i class="ti ti-user-plus"></i> منح الصلاحية</button></div>
+    <div style="margin-top:10px">${(S.creators||[]).length ? S.creators.map(c=>`<div class="row" style="justify-content:space-between;border-top:1px solid #eee;padding:6px 0"><span dir="ltr">${esc(c.email)}</span><button class="warn" onclick="revokeCreator('${c.user_id}','${esc(c.email)}')"><i class="ti ti-user-minus"></i> سحب الصلاحية</button></div>`).join('') : '<div class="muted">لم تُمنح الصلاحية لأحد بعد.</div>'}</div>
+  </div>`;
+  const top = grantCard + createCard;
+  if(!S.assocs.length){ box.innerHTML=top+'<div class="card muted">لا توجد جمعيات مرتبطة بحسابك.</div>'; return; }
+  box.innerHTML=top+'<div class="cards">'+S.assocs.map(a=>`
     <div class="acard">
       <div class="big"><i class="ti ti-building-bank"></i> ${esc(a.name)}</div>
       <div class="kpi">
