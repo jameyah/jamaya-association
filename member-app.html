@@ -411,13 +411,18 @@ function renderMember(d){
 
 function fillReceiptForm(s){
   const sel=$('rcMonth'); if(!sel) return;
-  const rows=(s && s.rows)||[];
-  const due=rows.filter(r=>Number(r.due)>0 && Number(r.paid||0)<Number(r.due));
-  sel.innerHTML = due.length
-    ? due.map(r=>'<option value="'+r.month+'" data-left="'+(Number(r.due)-Number(r.paid||0))+'">الشهر '+r.month+' ('+esc(r.date)+')</option>').join('')
+  const rows=((s && s.rows)||[]).filter(r=>Number(r.due)>0);
+  const isPaid=r=>Number(r.paid||0)>=Number(r.due);
+  // الشهور المدفوعة تظهر مع كلمة "مدفوع" ولا يمكن اختيارها
+  sel.innerHTML = rows.length
+    ? rows.map(r=> isPaid(r)
+        ? '<option value="" disabled>الشهر '+r.month+' ('+esc(r.date)+') - مدفوع</option>'
+        : '<option value="'+r.month+'" data-left="'+(Number(r.due)-Number(r.paid||0))+'">الشهر '+r.month+' ('+esc(r.date)+')</option>').join('')
     : '<option value="">لا توجد شهور مستحقة عليك الآن</option>';
-  const first = due[0];
-  $('rcAmount').value = first ? (Number(first.due)-Number(first.paid||0)) : '';
+  // الشهر الحالي تلقائيا: أول شهر غير مدفوع (الأقدم المستحق)، ويمكن تغييره يدويا
+  const cur = rows.find(r=>!isPaid(r));
+  if(cur) sel.value = String(cur.month);
+  $('rcAmount').value = cur ? (Number(cur.due)-Number(cur.paid||0)) : '';
   sel.onchange=()=>{ const o=sel.options[sel.selectedIndex]; $('rcAmount').value=o && o.dataset.left ? o.dataset.left : ''; };
 }
 function readFileBase64(file){
