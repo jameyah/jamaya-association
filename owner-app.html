@@ -145,6 +145,8 @@ const SB_URL = 'https://sajdslecqsptdnktdniw.supabase.co';
 const SB_KEY = 'sb_publishable_2DCiVO1FlLhrFmcUwyTvNA_v9ICS-WK';
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const sb = DEMO ? null : supabase.createClient(SB_URL, SB_KEY);
+// عنوان الموقع العام: يعمل في المتصفح وداخل تطبيق الأندرويد على حد سواء
+const PUBLIC_BASE = 'https://jameyah.github.io/jamaya-association/';
 
 // الحالة العامة
 const S = { assocs: [], cur: null, members: [], payments: [], joined: {}, changed: {}, page: 'assocs', demo: false, overrides: {}, shareRec: {}, roles: [] };
@@ -284,7 +286,7 @@ async function loadAssocs(){
 }
 // يفتح واتساب برسالة جاهزة للشخص الممنوح صلاحية: بريده وخطوات التسجيل ورابط التطبيق
 function waShare(phone, lines){
-  const url = location.origin + location.pathname;
+  const url = PUBLIC_BASE + 'owner-app.html';
   const text = lines.join('\n') + '\n\nرابط التطبيق:\n' + url;
   let digits = String(phone||'').replace(/\D/g,'');
   if(digits.length===8) digits = '968' + digits;
@@ -468,7 +470,7 @@ async function forgotPass(){
   const el=document.getElementById('loginMsg');
   const email=document.getElementById('email').value.trim();
   if(!email){ el.textContent='اكتب بريدك أولا في خانة البريد الإلكتروني.'; el.className='msg err'; el.style.display='block'; return; }
-  const {error}=await sb.auth.resetPasswordForEmail(email, {redirectTo: location.origin+location.pathname});
+  const {error}=await sb.auth.resetPasswordForEmail(email, {redirectTo: PUBLIC_BASE+'owner-app.html'});
   el.textContent = error ? 'تعذّر إرسال الرابط: '+error.message : 'أُرسل رابط استعادة كلمة السر إلى بريدك. افتحه واتبع الخطوات.';
   el.className = error ? 'msg err' : 'msg ok'; el.style.display='block';
 }
@@ -738,7 +740,7 @@ function waBtnHtml(){
 }
 function accessBoxHtml(){
   if(!LAST_ACCESS) return '';
-  const link=location.origin+location.pathname.replace(/[^/]*$/,'')+'member-app.html?a='+LAST_ACCESS.id;
+  const link=PUBLIC_BASE+'member-app.html?a='+LAST_ACCESS.id;
   const text='رابط دخولك لبوابة مشروع الخير:\n'+link+'\nالرمز المؤقت: '+LAST_ACCESS.code+'\nعند أول دخول ستختار رمزك الشخصي.';
   window.__ACCESS_TEXT=text;
   return `<div class="card" style="background:#f6fbf8"><b>رمز ${esc(LAST_ACCESS.name)}</b>
