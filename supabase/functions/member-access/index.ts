@@ -113,6 +113,11 @@ Deno.serve(async (req) => {
     const bytes = decodeB64(b64);
     if (!bytes) return json({ error: "bad_file" }, 400);
     if (bytes.length > 4 * 1024 * 1024) return json({ error: "file_too_big" }, 413);
+    // حد يومي: 3 إيصالات لكل عضو في آخر 24 ساعة
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { count: recent } = await sb.from("payments").select("id", { count: "exact", head: true })
+      .eq("member_id", acc.member_id).eq("kind", "subscription").gte("submitted_at", since);
+    if ((recent ?? 0) >= 3) return json({ error: "daily_limit" }, 429);
     const path = `${acc.association_id}/${acc.member_id}/${Date.now()}.${ext[type]}`;
     const up = await sb.storage.from("receipts").upload(path, bytes, { contentType: type });
     if (up.error) return json({ error: "upload_failed" }, 500);
