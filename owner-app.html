@@ -95,6 +95,8 @@
     <label>كلمة السر (تكتبها أنت)</label>
     <input id="pass" type="password" autocomplete="current-password" style="width:100%">
     <div class="row" style="margin-top:12px"><button onclick="login()"><i class="ti ti-login"></i> دخول</button></div>
+    <div class="muted" style="margin-top:14px">مسؤول جمعية جديد؟ أنشئ حسابك بنفسك بالبريد وكلمة السر اللذين تختارهما، ثم انتظر صلاحيتك من المالك.</div>
+    <div class="row" style="margin-top:6px"><button class="sec" onclick="signUp()"><i class="ti ti-user-plus"></i> إنشاء حساب</button></div>
     <div id="loginMsg" class="msg"></div>
   </div>
 </div>
@@ -264,6 +266,11 @@ async function loadAssocs(){
   S.isPlatform=!!pa;
   const {data:cr}=await sb.from('association_creators').select('user_id,email,granted_at').order('granted_at');
   S.creators=cr||[];
+  S.managers=[]; S.pendingMgrs=[];
+  if(S.isPlatform){
+    const {data:mg}=await sb.rpc('list_association_managers'); S.managers=mg||[];
+    const {data:pm}=await sb.from('pending_assoc_admins').select('email,association_id'); S.pendingMgrs=pm||[];
+  }
   const me=(await sb.auth.getUser()).data.user;
   S.canCreate=S.isPlatform || S.creators.some(c=>me && c.user_id===me.id);
 }
@@ -423,6 +430,18 @@ async function login(){
   document.getElementById('pass').value='';
   await enter();
 }
+async function signUp(){
+  const el=document.getElementById('loginMsg');
+  const email=document.getElementById('email').value.trim();
+  const password=document.getElementById('pass').value;
+  if(!email || password.length<8){ el.textContent='اكتب البريد، وكلمة سر من 8 أحرف على الأقل، ثم اضغط إنشاء حساب.'; el.className='msg err'; el.style.display='block'; return; }
+  const {data,error}=await sb.auth.signUp({email,password});
+  if(error){ el.textContent='تعذّر إنشاء الحساب: '+error.message; el.className='msg err'; el.style.display='block'; return; }
+  document.getElementById('pass').value='';
+  el.textContent = (data.session) ? 'تم إنشاء الحساب وتسجيل دخولك.' : 'تم إنشاء الحساب. إن وصلتك رسالة تأكيد على البريد فافتحها أولا، ثم سجّل الدخول.';
+  el.className='msg ok'; el.style.display='block';
+  if(data.session) await enter();
+}
 function startDemo(){ enter(); }
 
 async function enter(){
@@ -473,7 +492,8 @@ function renderAssocs(){
       </div>
       <div class="muted">بداية الجمعية: ${esc(a.start_month||'—')}</div>
       <div class="row" style="margin-top:6px"><button onclick="openAssoc('${a.id}')"><i class="ti ti-folder-open"></i> فتح</button></div>
-      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="بريد المسؤول الجديد (يجب أن يكون له حساب)" style="width:280px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> إضافة مسؤول</button></div>
+      <div style="margin-top:8px"><b>مسؤولو الجمعية</b>${managersHtml(a)}</div>
+      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="بريد المسؤول (إن لم يسجّل بعد تُفعَّل عند تسجيله)" style="width:280px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> إضافة مسؤول</button></div>
       <details style="margin-top:10px;border:1px solid #e8b4b4;border-radius:10px;padding:10px;background:#fff6f6">
         <summary style="cursor:pointer;color:#a12626;font-weight:bold"><i class="ti ti-alert-triangle"></i> حذف هذه الجمعية نهائيا</summary>
         <div style="color:#a12626;margin-top:8px;font-weight:bold">تحذير صارم: الحذف نهائي ولا يمكن التراجع عنه.</div>
@@ -519,10 +539,29 @@ async function addAdmin(assocId){
   if(DEMO){ say('وضع العرض: لا يُضاف مسؤول.', true); return; }
   const email=document.getElementById('admUid_'+assocId).value.trim();
   if(!email){ say('اكتب بريد المسؤول الجديد.', false); return; }
-  const {error}=await sb.rpc('add_association_admin', {p_assoc:assocId, p_email:email});
+  const {data,error}=await sb.rpc('set_association_manager', {p_assoc:assocId, p_email:email});
   if(error){ say('لم يُضف المسؤول: '+error.message, false); return; }
-  say('تمت إضافة المسؤول.', true);
+  say(data==='pending' ? 'تم تسجيل المسؤول. تُفعَّل صلاحيته تلقائيا عندما يسجّل بريده في التطبيق.' : 'تمت إضافة المسؤول.', true);
   document.getElementById('admUid_'+assocId).value='';
+  await loadAssocs(); renderAssocs();
+}
+async function removeManager(assocId, userId){
+  if(!confirm('سحب إدارة هذه الجمعية من هذا المسؤول؟')) return;
+  const {error}=await sb.rpc('remove_association_manager', {p_assoc:assocId, p_user:userId});
+  if(error){ say('لم يُسحب: '+error.message, false); return; }
+  say('تم سحب الإدارة.', true); await loadAssocs(); renderAssocs();
+}
+async function removePendingManager(assocId, email){
+  const {error}=await sb.rpc('remove_pending_manager', {p_assoc:assocId, p_email:email});
+  if(error){ say('لم يُلغَ: '+error.message, false); return; }
+  say('تم إلغاء الإضافة المعلّقة.', true); await loadAssocs(); renderAssocs();
+}
+function managersHtml(a){
+  const list=(S.managers||[]).filter(x=>x.association_id===a.id);
+  const pend=(S.pendingMgrs||[]).filter(x=>x.association_id===a.id);
+  if(!list.length && !pend.length) return '<div class="muted">لا يوجد مسؤول بعد.</div>';
+  return list.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span dir="ltr">${esc(x.email||'—')}</span><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removeManager('${a.id}','${x.user_id}')">سحب الإدارة</button></div>`).join('')
+    + pend.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0;color:#92400e"><span dir="ltr">${esc(x.email)} (بانتظار التسجيل)</span><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removePendingManager('${a.id}','${esc(x.email)}')">إلغاء</button></div>`).join('');
 }
 async function deleteAssoc(id){
   const a=S.assocs.find(x=>x.id===id); if(!a) return;
