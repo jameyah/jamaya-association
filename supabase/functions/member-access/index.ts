@@ -45,13 +45,16 @@ async function accountView(acc: any) {
     signed = s || [];
   }
   let pledge: any = null;
+  let intake: any = null;
   if (acc.role === "member") {
+    const { data: it } = await sb.from("member_intake").select("full_name,id_number,phone,birth_date,address").eq("member_id", acc.member_id).maybeSingle();
+    intake = it ?? null;
     const { data: mem } = await sb.from("members").select("name").eq("id", acc.member_id).maybeSingle();
-    const { data: prof } = await sb.from("member_profiles").select("id_number").eq("member_id", acc.member_id).maybeSingle();
     const { data: pl } = await sb.from("member_pledges").select("accepted_at").eq("member_id", acc.member_id).eq("version", PLEDGE_VERSION).maybeSingle();
-    pledge = { version: PLEDGE_VERSION, text: pledgeText(mem?.name || "", prof?.id_number || ""), accepted_at: pl?.accepted_at ?? null };
+    pledge = { version: PLEDGE_VERSION, text: pledgeText(intake?.full_name || mem?.name || "", intake?.id_number || ""), accepted_at: pl?.accepted_at ?? null };
   }
-  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed, pledge };
+  const onboarding = { intake_done: !!intake, pledge_done: !!pledge?.accepted_at, will_done: signed.length > 0 };
+  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed, pledge, intake, onboarding };
 }
 
 Deno.serve(async (req) => {
@@ -92,9 +95,31 @@ Deno.serve(async (req) => {
     return json(await accountView(acc));
   }
 
+  if (action === "save_intake") {
+    if (acc.role !== "member") return json({ error: "forbidden" }, 403);
+    const full_name = String(body.full_name || "").trim();
+    const id_number = String(body.id_number || "").trim();
+    const phone = String(body.phone || "").trim();
+    const birth_date = String(body.birth_date || "").trim();
+    const address = String(body.address || "").trim();
+    if (full_name.length < 3) return json({ error: "bad_name" }, 400);
+    if (!/^[0-9]{5,20}$/.test(id_number)) return json({ error: "bad_id" }, 400);
+    if (!/^[0-9]{7,15}$/.test(phone)) return json({ error: "bad_phone" }, 400);
+    if (birth_date && !/^\d{4}-\d{2}-\d{2}$/.test(birth_date)) return json({ error: "bad_birth" }, 400);
+    if (address.length > 200) return json({ error: "bad_address" }, 400);
+    const { error } = await sb.from("member_intake").upsert({
+      member_id: acc.member_id, association_id: acc.association_id, full_name, id_number, phone,
+      birth_date: birth_date || null, address: address || null, updated_at: new Date().toISOString(),
+    }, { onConflict: "member_id" });
+    if (error) return json({ error: "save_failed" }, 500);
+    return json(await accountView(acc));
+  }
+
   if (action === "accept_pledge") {
     if (acc.role !== "member") return json({ error: "forbidden" }, 403);
     if (body.agree !== true) return json({ error: "need_agree" }, 400);
+    const { data: it } = await sb.from("member_intake").select("member_id").eq("member_id", acc.member_id).maybeSingle();
+    if (!it) return json({ error: "intake_required" }, 403);
     await sb.from("member_pledges").upsert(
       { association_id: acc.association_id, member_id: acc.member_id, version: PLEDGE_VERSION,
         accepted_at: new Date().toISOString(), user_agent: String(body.user_agent || "").slice(0, 300) },
@@ -105,6 +130,8 @@ Deno.serve(async (req) => {
   if (action === "sign_will") {
     if (acc.role !== "member") return json({ error: "forbidden" }, 403);
     if (body.agree !== true) return json({ error: "need_agree" }, 400);
+    const { data: pl } = await sb.from("member_pledges").select("member_id").eq("member_id", acc.member_id).eq("version", PLEDGE_VERSION).maybeSingle();
+    if (!pl) return json({ error: "pledge_required" }, 403);
     const png = String(body.signature_png || "").replace(/^data:image\/png;base64,/, "");
     if (png.length < 100) return json({ error: "no_signature" }, 400);
     const { data: draft } = await sb.from("member_wills").select("id,content,content_hash")
@@ -128,6 +155,10 @@ Deno.serve(async (req) => {
 
   if (action === "upload_receipt") {
     if (acc.role !== "member") return json({ error: "forbidden" }, 403);
+    const { data: onb } = await sb.from("member_pledges").select("member_id").eq("member_id", acc.member_id).eq("version", PLEDGE_VERSION).maybeSingle();
+    const { data: onbIntake } = await sb.from("member_intake").select("member_id").eq("member_id", acc.member_id).maybeSingle();
+    const { data: onbWill } = await sb.from("member_wills").select("id").eq("member_id", acc.member_id).eq("status", "signed").limit(1).maybeSingle();
+    if (!onb || !onbIntake || !onbWill) return json({ error: "onboarding_incomplete" }, 403);
     const month = Number(body.month_index);
     const amount = Number(body.amount);
     const { data: assoc } = await sb.from("associations").select("months").eq("id", acc.association_id).maybeSingle();

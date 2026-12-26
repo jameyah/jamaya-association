@@ -78,6 +78,7 @@
 
   <!-- بيانات العضو -->
   <section id="sMember" class="hidden">
+    <div class="card" id="onbBox" style="display:none"></div>
     <div class="card" id="pledgeBox" style="display:none"></div>
     <div class="card">
       <h2 id="mName"></h2>
@@ -157,6 +158,14 @@ function errText(e){
     need_agree:'ضع علامة الموافقة قبل التوقيع.',
     no_draft:'لا توجد وصية بانتظار توقيعك.',
     forbidden:'هذا الإجراء غير متاح لحسابك.',
+    bad_name:'الاسم الرباعي يجب أن يكون 3 أحرف على الأقل.',
+    bad_id:'الرقم المدني يجب أن يكون أرقاما فقط (5 إلى 20 رقما).',
+    bad_phone:'رقم الهاتف يجب أن يكون أرقاما فقط (7 إلى 15 رقما).',
+    bad_birth:'تاريخ الميلاد غير صحيح.',
+    bad_address:'العنوان طويل جدا (200 حرف كحد أقصى).',
+    intake_required:'أكمل خطوة التسجيل أولا.',
+    pledge_required:'وافق على التعهد قبل التوقيع.',
+    onboarding_incomplete:'أكمل خطوات التسجيل والتعهد والوصية أولا.',
     hash_mismatch:'نص الوصية تغيّر بعد إعداده. اطلب من المسؤول إعادة الإرسال.',
     upload_failed:'تعذّر حفظ التوقيع. حاول مرة أخرى.',
     save_failed:'تعذّر حفظ التوقيع. حاول مرة أخرى.'
@@ -190,6 +199,53 @@ function render(d){
   renderMember(d); show('sMember');
 }
 
+function renderOnboarding(d){
+  const o = d.onboarding || { intake_done:true, pledge_done:true, will_done:true };
+  const box = $('onbBox');
+  const willCard = $('willBox').parentElement;
+  const rest = [...$('sMember').children].filter(el => el.id!=='onbBox' && el.id!=='pledgeBox' && el!==willCard);
+  const step = !o.intake_done ? 1 : (!o.pledge_done ? 2 : (!o.will_done ? 3 : 0));
+  const li = (ok, t) => '<li>'+(ok?'✔ ':'○ ')+t+'</li>';
+  const checklist = '<ul style="padding-right:18px;line-height:2">'
+    + li(o.intake_done,'التسجيل وإدخال البيانات')
+    + li(o.pledge_done,'إقرار وتعهد الانضمام')
+    + li(o.will_done,'الوصية والتوقيع')
+    + '</ul>';
+  if(step===0){
+    box.style.display='none';
+  } else {
+    box.style.display='';
+    if(step===1){
+      const it = d.intake || {};
+      const nm = it.full_name || (d.snapshot && d.snapshot.name) || '';
+      box.innerHTML = '<h3 style="margin:0 0 6px">الخطوة 1 من 3: التسجيل وإدخال البيانات</h3>'
+        + '<div class="muted">أدخل بياناتك كما هي في بطاقتك الشخصية. لا تُعرض هذه البيانات لأحد غير إدارة الجمعية.</div>'
+        + '<div style="margin-top:10px"><label>الاسم الرباعي</label><input id="inName" value="'+esc(nm)+'" style="width:100%"></div>'
+        + '<div style="margin-top:8px"><label>الرقم المدني</label><input id="inId" inputmode="numeric" value="'+esc(it.id_number||'')+'" style="width:100%"></div>'
+        + '<div style="margin-top:8px"><label>رقم الهاتف</label><input id="inPhone" inputmode="numeric" value="'+esc(it.phone||'')+'" style="width:100%"></div>'
+        + '<div style="margin-top:8px"><label>تاريخ الميلاد</label><input id="inBirth" type="date" value="'+esc(it.birth_date||'')+'" style="width:100%"></div>'
+        + '<div style="margin-top:8px"><label>العنوان (اختياري)</label><input id="inAddr" value="'+esc(it.address||'')+'" style="width:100%"></div>'
+        + '<div style="margin-top:12px"><button onclick="saveIntake()"><i class="ti ti-device-floppy"></i> حفظ ومتابعة</button></div>'
+        + '<div id="intakeMsg"></div>';
+    } else if(step===2){
+      box.innerHTML = '<h3 style="margin:0 0 6px">الخطوة 2 من 3: إقرار وتعهد الانضمام</h3>' + checklist;
+    } else {
+      box.innerHTML = '<h3 style="margin:0 0 6px">الخطوة 3 من 3: الوصية</h3>' + checklist
+        + '<div class="muted">'+(d.will ? 'اقرأ الوصية ووقّعها أدناه.' : 'بانتظار إدارة الجمعية لإعداد الوصية. ستُفتح البوابة بعد توقيعها.')+'</div>';
+    }
+  }
+  rest.forEach(el => el.style.display = step ? 'none' : '');
+  willCard.style.display = (step===0 || step===3) ? '' : 'none';
+  renderPledge((step===0 || step===2 || step===3) ? d.pledge : null);
+}
+
+async function saveIntake(){
+  const v = id => $(id).value.trim();
+  const r = await api('save_intake', { full_name:v('inName'), id_number:v('inId'), phone:v('inPhone'), birth_date:v('inBirth'), address:v('inAddr') });
+  if(r.status!==200){ msg($('intakeMsg'), errText(r.body.error), false); return; }
+  render(r.body);
+}
+
 function renderPledge(pl){
   const box = $('pledgeBox');
   if(!pl){ box.style.display='none'; return; }
@@ -213,7 +269,7 @@ async function acceptPledge(){
 }
 
 function renderMember(d){
-  renderPledge(d.pledge);
+  renderOnboarding(d);
   const s = d.snapshot || null;
   $('mName').textContent = s ? (s.name||'') : 'لا توجد بيانات منشورة بعد';
   $('mUpdated').textContent = d.snapshot_at ? 'آخر تحديث: '+String(d.snapshot_at).slice(0,16).replace('T',' ') : 'لم يُنشر كشف الحساب بعد.';
