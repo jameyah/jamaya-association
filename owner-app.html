@@ -492,9 +492,9 @@ function renderAssocs(){
       </div>
       <div class="muted">بداية الجمعية: ${esc(a.start_month||'—')}</div>
       <div class="row" style="margin-top:6px"><button onclick="openAssoc('${a.id}')"><i class="ti ti-folder-open"></i> فتح</button></div>
-      <div style="margin-top:8px"><b>مسؤولو الجمعية</b>${managersHtml(a)}</div>
-      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="بريد المسؤول (إن لم يسجّل بعد تُفعَّل عند تسجيله)" style="width:280px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> إضافة مسؤول</button></div>
-      <details style="margin-top:10px;border:1px solid #e8b4b4;border-radius:10px;padding:10px;background:#fff6f6">
+      ${S.isPlatform ? `<div style="margin-top:8px"><b>مسؤولو الجمعية</b>${managersHtml(a)}</div>
+      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="بريد المسؤول (إن لم يسجّل بعد تُفعَّل عند تسجيله)" style="width:280px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> إضافة مسؤول</button></div>` : ''}
+      ${S.isPlatform ? `      <details style="margin-top:10px;border:1px solid #e8b4b4;border-radius:10px;padding:10px;background:#fff6f6">
         <summary style="cursor:pointer;color:#a12626;font-weight:bold"><i class="ti ti-alert-triangle"></i> حذف هذه الجمعية نهائيا</summary>
         <div style="color:#a12626;margin-top:8px;font-weight:bold">تحذير صارم: الحذف نهائي ولا يمكن التراجع عنه.</div>
         <div class="muted" style="color:#7a1f1f">سيُحذف كل ما في الجمعية من قاعدة البيانات: الأعضاء، والدفعات، والاستلامات والصرف، والديون، والضمانات، والوصايا، ورموز الدخول، والبيانات المنشورة للبوابة.</div>
@@ -503,7 +503,7 @@ function renderAssocs(){
         <div class="row" style="margin-top:8px"><div><label>اكتب اسم الجمعية تماما كما هو: ${esc(a.name)}</label><input id="delName_${a.id}" style="width:260px"></div></div>
         <div class="row" style="margin-top:6px"><div><label>اكتب كلمة مرور حسابك للتأكيد</label><input id="delPw_${a.id}" type="password" autocomplete="new-password" style="width:200px"></div>
         <button style="background:#a12626" onclick="deleteAssoc('${a.id}')"><i class="ti ti-trash"></i> حذف نهائي</button></div>
-      </details>
+      </details>` : ''}
     </div>`).join('')+'</div>';
 }
 async function createAssoc(){
