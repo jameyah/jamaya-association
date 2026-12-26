@@ -34,6 +34,33 @@
   canvas{border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none;max-width:100%}
   .hidden{display:none}
   .note{background:#fff7e6;border:1px solid #f0d28a;color:var(--warn);border-radius:8px;padding:10px;font-size:13px}
+  /* توحيد الخطوط والأيقونات */
+  body{font-size:15px;line-height:1.6}
+  h1,h2,h3{font-weight:700;line-height:1.4}
+  h1{font-size:17px}
+  h2,h3{font-size:16px;margin:0 0 6px}
+  .ti{font-size:1em;line-height:1;vertical-align:-2px}
+  button .ti{font-size:14px}
+  header .ti{font-size:16px}
+  input:not([type=checkbox]):not([type=file]){width:100%;max-width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font-size:15px;font-family:inherit}
+  input[type=checkbox]{width:16px;height:16px;margin:0}
+  label{font-size:13px;margin-bottom:3px}
+  .stat b{font-size:16px}
+  ul{margin:4px 0}
+  li{font-size:14px}
+  @media (max-width:600px){
+    header{padding:10px 12px}
+    main{margin:10px auto;padding:0 10px}
+    .card{padding:12px;margin-bottom:10px;border-radius:10px}
+    .grid{grid-template-columns:repeat(2,1fr);gap:8px}
+    .stat{padding:8px}
+    .stat b{font-size:15px}
+    table{font-size:13px}
+    th,td{padding:5px 4px}
+    button{padding:9px 12px;font-size:14px}
+    pre{font-size:13px;padding:10px}
+    .muted{font-size:12px}
+  }
 </style>
 </head>
 <body>
