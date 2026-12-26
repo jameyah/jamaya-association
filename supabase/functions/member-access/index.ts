@@ -116,15 +116,38 @@ Deno.serve(async (req) => {
       cardPath = `${acc.association_id}/${acc.member_id}/id-card-${Date.now()}.jpg`;
       const up = await sb.storage.from("member-docs").upload(cardPath, cardBytes, { contentType: "image/jpeg" });
       if (up.error) return json({ error: "upload_failed" }, 500);
-    } else {
-      const { data: prev } = await sb.from("member_intake").select("id_card_path").eq("member_id", acc.member_id).maybeSingle();
-      if (!prev?.id_card_path) return json({ error: "card_required" }, 400);
     }
+    // الصورة الشخصية والتوقيع: مطلوبان عند أول تسجيل، ويمكن تغييرهما لاحقا
+    const { data: prev } = await sb.from("member_intake").select("id_card_path,selfie_path,signature_path").eq("member_id", acc.member_id).maybeSingle();
+    if (!cardPath && !prev?.id_card_path) return json({ error: "card_required" }, 400);
+    let selfiePath: string | null = null;
+    const selfieB64 = String(body.selfie_image_base64 || "").replace(/^data:image\/jpeg;base64,/, "");
+    if (selfieB64) {
+      const selfieBytes = decodeB64(selfieB64);
+      if (!selfieBytes || selfieBytes.length > 1.5 * 1024 * 1024) return json({ error: "bad_selfie" }, 400);
+      selfiePath = `${acc.association_id}/${acc.member_id}/selfie-${Date.now()}.jpg`;
+      const up = await sb.storage.from("member-docs").upload(selfiePath, selfieBytes, { contentType: "image/jpeg" });
+      if (up.error) return json({ error: "upload_failed" }, 500);
+    } else if (!prev?.selfie_path) return json({ error: "selfie_required" }, 400);
+    let signPath: string | null = null;
+    const signB64 = String(body.signature_png || "").replace(/^data:image\/png;base64,/, "");
+    if (signB64) {
+      const signBytes = decodeB64(signB64);
+      if (!signBytes || signBytes.length > 500 * 1024) return json({ error: "bad_signature" }, 400);
+      signPath = `${acc.association_id}/${acc.member_id}/intake-sign-${Date.now()}.png`;
+      const up = await sb.storage.from("member-docs").upload(signPath, signBytes, { contentType: "image/png" });
+      if (up.error) return json({ error: "upload_failed" }, 500);
+    } else if (!prev?.signature_path) return json({ error: "signature_required" }, 400);
+    const expiry = String(body.id_expiry || "").trim();
+    if (expiry && !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) return json({ error: "bad_expiry" }, 400);
     const row: any = {
       member_id: acc.member_id, association_id: acc.association_id, full_name, id_number, phone,
-      birth_date: birth_date || null, address: address || null, updated_at: new Date().toISOString(),
+      birth_date: birth_date || null, address: address || null, id_expiry: expiry || null,
+      updated_at: new Date().toISOString(),
     };
     if (cardPath) row.id_card_path = cardPath;
+    if (selfiePath) row.selfie_path = selfiePath;
+    if (signPath) row.signature_path = signPath;
     const { error } = await sb.from("member_intake").upsert(row, { onConflict: "member_id" });
     if (error) return json({ error: "save_failed" }, 500);
     return json(await accountView(acc));

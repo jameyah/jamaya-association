@@ -191,6 +191,10 @@ function errText(e){
     bad_birth:'تاريخ الميلاد غير صحيح.',
     bad_address:'العنوان طويل جدا (200 حرف كحد أقصى).',
     card_required:'التقط صورة البطاقة الشخصية أولا.',
+    selfie_required:'التقط صورتك الشخصية أولا.',
+    signature_required:'ارسم توقيعك في المربع أولا.',
+    bad_selfie:'الصورة الشخصية كبيرة جدا أو غير صالحة.',
+    bad_expiry:'تاريخ انتهاء البطاقة غير صحيح.',
     bad_card_image:'صورة البطاقة كبيرة جدا أو غير صالحة. جرّب صورة أخرى.',
     intake_required:'أكمل خطوة التسجيل أولا.',
     pledge_required:'وافق على التعهد قبل التوقيع.',
@@ -258,6 +262,13 @@ function renderOnboarding(d){
         + '<div class="muted">ضع البطاقة كاملة داخل المنتصف وصوّرها بإضاءة جيدة. يقتطع التطبيق البطاقة وحدها.</div>'
         + '<input id="inCard" type="file" accept="image/*" capture="environment" onchange="onCardFile(this)" style="margin-top:6px"></div>'
         + '<div id="cardPreview" style="margin-top:8px">'+(it.id_card_path?'<div class="msg ok">صورة البطاقة محفوظة. التقط صورة جديدة إن أردت تغييرها.</div>':'')+'</div>'
+        + '<div style="margin-top:8px"><label>تاريخ انتهاء البطاقة</label><input id="inExpiry" type="date" value="'+esc(it.id_expiry||'')+'" style="width:100%"></div>'
+        + '<div style="margin-top:10px"><label>صورتك الشخصية (سيلفي)</label><input id="inSelfie" type="file" accept="image/*" capture="user" onchange="onSelfieFile(this)" style="margin-top:6px"></div>'
+        + '<div id="selfiePreview" style="margin-top:6px">'+(it.selfie_path?'<div class="msg ok">الصورة الشخصية محفوظة. التقط صورة جديدة إن أردت تغييرها.</div>':'')+'</div>'
+        + '<div style="margin-top:10px"><label>توقيعك (ارسمه بإصبعك في المربع)</label>'
+        + '<canvas id="inSig" width="600" height="200" style="width:100%;height:auto;margin-top:6px"></canvas>'
+        + '<div style="margin-top:6px"><button class="sec" type="button" onclick="clearInSig()"><i class="ti ti-eraser"></i> مسح التوقيع</button>'
+        + (it.signature_path?' <span class="muted">توقيعك محفوظ. ارسم توقيعا جديدا إن أردت تغييره.</span>':'')+'</div></div>'
         + '<div style="margin-top:12px"><button onclick="saveIntake()"><i class="ti ti-device-floppy"></i> حفظ ومتابعة</button></div>'
         + '<div id="intakeMsg"></div>';
     } else if(step===2){
@@ -267,9 +278,54 @@ function renderOnboarding(d){
         + '<div class="muted">'+(d.will ? 'اقرأ الوصية ووقّعها أدناه.' : 'بانتظار إدارة الجمعية لإعداد الوصية. ستُفتح البوابة بعد توقيعها.')+'</div>';
     }
   }
+  if(step===1) initInSig();
   rest.forEach(el => el.style.display = step ? 'none' : '');
   willCard.style.display = (step===0 || step===3) ? '' : 'none';
   renderPledge((step===0 || step===2 || step===3) ? d.pledge : null);
+}
+
+let SELFIE_JPG = null, INTAKE_SIG_DRAWN = false;
+function initInSig(){
+  const c = $('inSig'); if(!c) return;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height);
+  INTAKE_SIG_DRAWN = false;
+  c.style.touchAction = 'none';
+  let down = false, lx = 0, ly = 0;
+  const pos = e => { const b = c.getBoundingClientRect(); return [(e.clientX-b.left)*c.width/b.width, (e.clientY-b.top)*c.height/b.height]; };
+  c.onpointerdown = e => { down = true; [lx,ly] = pos(e); c.setPointerCapture(e.pointerId); e.preventDefault(); };
+  c.onpointermove = e => {
+    if(!down) return;
+    const [x,y] = pos(e);
+    g.strokeStyle = '#17322a'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(lx,ly); g.lineTo(x,y); g.stroke();
+    lx = x; ly = y; INTAKE_SIG_DRAWN = true; e.preventDefault();
+  };
+  c.onpointerup = c.onpointerleave = () => { down = false; };
+}
+function clearInSig(){
+  const c = $('inSig'); if(!c) return;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height);
+  INTAKE_SIG_DRAWN = false;
+}
+// الصورة الشخصية: تصغير إلى 800 بكسل كحد أقصى ثم JPEG
+function onSelfieFile(input){
+  const f = input.files && input.files[0];
+  if(!f) return;
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 800/Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth*k); c.height = Math.round(img.naturalHeight*k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    SELFIE_JPG = c.toDataURL('image/jpeg', 0.85);
+    $('selfiePreview').innerHTML = '<div class="muted">معاينة الصورة الشخصية:</div><img src="'+SELFIE_JPG+'" style="max-width:160px;border:1px solid var(--line);border-radius:8px;margin-top:6px">';
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = () => { msg($('intakeMsg'), 'تعذّر فتح الصورة. جرّب صورة أخرى.', false); };
+  img.src = url;
 }
 
 let CARD_JPG = null;
@@ -300,6 +356,9 @@ async function saveIntake(){
   const v = id => $(id).value.trim();
   const body = { full_name:v('inName'), id_number:v('inId'), phone:v('inPhone'), birth_date:v('inBirth'), address:v('inAddr') };
   if(CARD_JPG) body.card_image_base64 = CARD_JPG;
+  body.id_expiry = v('inExpiry');
+  if(SELFIE_JPG) body.selfie_image_base64 = SELFIE_JPG;
+  if(INTAKE_SIG_DRAWN) body.signature_png = $('inSig').toDataURL('image/png');
   const r = await api('save_intake', body);
   if(r.status!==200){ msg($('intakeMsg'), errText(r.body.error), false); return; }
   render(r.body);
