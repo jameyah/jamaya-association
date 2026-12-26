@@ -125,7 +125,7 @@
       <h2>أرسل إيصال الدفعة</h2>
       <div class="muted">اختر الشهر، ثم أرفق صورة الإيصال أو ملف PDF، واضغط إرسال. يراجع المسؤول الإيصال ويؤكد الدفعة.</div>
       <div style="margin-top:10px"><label for="rcMonth">الشهر</label><select id="rcMonth" style="padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;max-width:340px;width:100%"></select></div>
-      <div style="margin-top:8px"><label for="rcAmount">المبلغ (ريال)</label><input id="rcAmount" type="number" min="0" step="0.001" inputmode="decimal" style="max-width:200px"></div>
+      <div style="margin-top:8px"><label for="rcAmount">المبلغ (ريال)</label><input id="rcAmount" type="number" readonly tabindex="-1" style="max-width:200px;background:#f3f6f4;cursor:not-allowed"></div>
       <div style="margin-top:8px"><label for="rcFile">الإيصال (صورة أو PDF)</label><input id="rcFile" type="file" accept="image/*,application/pdf"></div>
       <div style="margin-top:12px"><button onclick="sendReceipt()"><i class="ti ti-send"></i> إرسال الإيصال للتأكيد</button></div>
       <div id="rcMsg"></div>
