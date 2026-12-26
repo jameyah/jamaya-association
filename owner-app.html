@@ -291,7 +291,7 @@ async function loadCurrent(){
   if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; S.guarantees=[]; S.payouts=[]; S.wills=[]; S.pledges={}; S.intake={}; S.access=[]; S.profiles={}; return; }
   const id=S.cur.id;
   const [mRes,pRes,aRes,cRes,dRes,gRes,prRes]=await Promise.all([
-    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status,shares').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
+    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status,shares,share_spread').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
     sb.from('payments').select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at').eq('association_id',id).order('submitted_at',{ascending:false,nullsFirst:false}),
     sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false}),
     sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month'),
@@ -434,7 +434,7 @@ function renderAssocs(){
       <div><label>عدد الشهور</label><input id="nA_months" type="number" min="1" max="240" style="width:90px"></div>
       <div><label>بداية الجمعية</label><input id="nA_start" type="date"></div>
       <div><label>يوم الاستحقاق (1-28)</label><input id="nA_due" type="number" min="1" max="28" value="1" style="width:90px"></div>
-      <div><label>النظام</label><select id="nA_mode" onchange="document.getElementById('nA_shares').style.display=this.value==='pyramid'?'none':'flex'"><option value="pyramid">هرمي</option><option value="member">حصصي (لكل عضو مبلغه)</option><option value="scattered">سهمي (متفرقة)</option><option value="grouped">سهمي (مجتمعة)</option></select></div>
+      <div><label>النظام</label><select id="nA_mode" onchange="document.getElementById('nA_shares').style.display=this.value==='pyramid'?'none':'flex'"><option value="pyramid">هرمي</option><option value="member">حصصي</option><option value="shares">سهمي</option></select></div>
       </div>
       <div class="row" id="nA_shares" style="display:none;margin-top:8px">
         <div><label>قيمة السهم (ريال)</label><input id="nA_val" type="number" min="0" step="0.001" style="width:120px"></div>
@@ -485,7 +485,7 @@ async function createAssoc(){
   const due=Number(document.getElementById('nA_due').value);
   const choice=document.getElementById('nA_mode').value;
   const mode = choice==='pyramid' ? 'pyramid' : 'shares';
-  const split = choice==='member' ? 'member' : (choice==='grouped' ? 'grouped' : (choice==='scattered' ? 'scattered' : null));
+  const split = choice==='member' ? 'member' : 'scattered';
   const shareVal = Number(document.getElementById('nA_val').value||0);
   const shareOrder = document.getElementById('nA_order').value;
   if(mode==='shares' && split!=='member' && !(shareVal>0)){ say('اكتب قيمة السهم.', false); return; }
@@ -1067,6 +1067,10 @@ async function deleteRole(id){
   await loadCurrent(); say('تم الحذف.', true); renderShares();
 }
 
+async function saveMemberSpread(mid, value){
+  return savePatch(mid, {share_spread:value}, 'تم حفظ نوع الاستلام للعضو.');
+}
+
 async function saveShareValue(){
   const v=Number(document.getElementById('shVal').value);
   if(!(v>0)){ say('اكتب قيمة سهم أكبر من صفر.', false); return; }
@@ -1115,17 +1119,18 @@ function renderShares(){
   let h=`<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-adjustments"></i> نمط ${shareModeName()}</h3>
     <div class="muted">${isMember?'لكل عضو اشتراكه الشهري، ويحدد المسؤول أدوار الاستلام ومبلغ كل دور. المجمّع يصرف الأدوار بالترتيب حتى تكتمل، وإن تشارك أكثر من شخص في دور يُقسم المبلغ حسب مبلغ كل واحد.'
       :'كل سهم له قيمة واحدة، والعضو يدفع قيمة كل أسهمه دفعة واحدة كل شهر.'}
-    ${split==='grouped'?' الأسهم تُصرف مجتمعة لكل عضو.':(isMember?'':' الأسهم تُصرف متفرقة.')} ترتيب الصرف: ${esc(S.cur.share_order||'—')}</div>
+    ترتيب الصرف: ${esc(S.cur.share_order||'—')}</div>
     ${isMember?'':`<div class="row" style="margin-top:8px"><div><label>قيمة السهم (ريال)</label><input id="shVal" type="number" min="0" step="0.001" value="${val||''}" style="width:140px"></div><button class="sec" onclick="saveShareValue()"><i class="ti ti-device-floppy"></i> حفظ قيمة السهم</button></div>
     <div class="muted" style="margin-top:6px">إجمالي الأسهم: ${totalShares} · القدرة الشهرية: ${fmt(totalShares*val)} ريال</div>`}
   </div>`;
 
-  h+=`<div class="card"><h3 style="margin:0 0 8px">الأعضاء</h3><div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>${isMember?'الاشتراك الشهري':'عدد الأسهم'}</th><th>المستحق شهريا</th></tr></thead><tbody>`;
+  h+=`<div class="card"><h3 style="margin:0 0 8px">الأعضاء</h3><div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>${isMember?'الاشتراك الشهري':'عدد الأسهم'}</th>${isMember?'':'<th>نوع الاستلام</th>'}<th>المستحق شهريا</th></tr></thead><tbody>`;
   S.members.forEach((m,idx)=>{
     const input = isMember
       ? `<input type="number" min="0" step="0.001" value="${m.subscription??''}" style="width:110px" onchange="saveShareMember('${m.id}',this.value)">`
       : `<input type="number" min="1" step="1" value="${m.shares||1}" style="width:90px" onchange="saveShareMember('${m.id}',this.value)">`;
-    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${input}</td><td>${fmt(m.subscription)}</td></tr>`;
+    const spread = isMember ? '' : `<td><select onchange="saveMemberSpread('${m.id}',this.value)"><option value="scattered" ${m.share_spread!=='grouped'?'selected':''}>متفرقة</option><option value="grouped" ${m.share_spread==='grouped'?'selected':''}>مجتمعة</option></select></td>`;
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${input}</td>${spread}<td>${fmt(m.subscription)}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
 
@@ -1188,8 +1193,9 @@ function renderShares(){
       const got=colTot[idx];
       const want=Number(m.shares||1);
       let ok = got===want;
-      if(split==='grouped' && ok){ let c=0; for(let i=1;i<=M;i++){ const r=S.shareRec[m.id+'|'+i]; if(r&&Number(r.shares)>0) c++; } ok = c<=1; }
-      h+=`<tr><td class="c2">${esc(m.name)}</td><td>${got}</td><td>${want}</td><td class="${ok?'':'bad'}">${ok?'مكتمل':'غير مكتمل'}${split==='grouped'&&!ok?' (الأسهم تُصرف في شهر واحد)':''}</td></tr>`;
+      const grouped = m.share_spread==='grouped';
+      if(grouped && ok){ let c=0; for(let i=1;i<=M;i++){ const r=S.shareRec[m.id+'|'+i]; if(r&&Number(r.shares)>0) c++; } ok = c<=1; }
+      h+=`<tr><td class="c2">${esc(m.name)}</td><td>${got}</td><td>${want}</td><td class="${ok?'':'bad'}">${ok?'مكتمل':'غير مكتمل'}${grouped&&!ok?' (الأسهم المجتمعة تُصرف في شهر واحد)':''}</td></tr>`;
     }
   });
   h+='</tbody></table></div></div>';
