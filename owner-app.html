@@ -97,7 +97,15 @@
     <div class="row" style="margin-top:12px"><button onclick="login()"><i class="ti ti-login"></i> دخول</button></div>
     <div class="muted" style="margin-top:14px">مسؤول جمعية جديد؟ أنشئ حسابك بنفسك بالبريد وكلمة السر اللذين تختارهما، ثم انتظر صلاحيتك من المالك.</div>
     <div class="row" style="margin-top:6px"><button class="sec" onclick="signUp()"><i class="ti ti-user-plus"></i> إنشاء حساب</button></div>
+    <div class="row" style="margin-top:6px"><button class="sec" onclick="forgotPass()"><i class="ti ti-key"></i> نسيت كلمة السر</button></div>
     <div id="loginMsg" class="msg"></div>
+  </div>
+  <div class="card" id="newPassBox" style="display:none">
+    <h2 style="margin-top:0"><i class="ti ti-key"></i> كلمة سر جديدة</h2>
+    <label>اكتب كلمة السر الجديدة (8 أحرف على الأقل)</label>
+    <input id="newPass" type="password" autocomplete="new-password" style="width:100%">
+    <div class="row" style="margin-top:12px"><button onclick="saveNewPass()"><i class="ti ti-device-floppy"></i> حفظ كلمة السر</button></div>
+    <div id="newPassMsg" class="msg"></div>
   </div>
 </div>
 
@@ -454,6 +462,34 @@ async function signUp(){
   el.textContent = (data.session) ? 'تم إنشاء الحساب وتسجيل دخولك.' : 'تم إنشاء الحساب. إن وصلتك رسالة تأكيد على البريد فافتحها أولا، ثم سجّل الدخول.';
   el.className='msg ok'; el.style.display='block';
   if(data.session) await enter();
+}
+// يرسل رابط استعادة كلمة السر إلى البريد المكتوب
+async function forgotPass(){
+  const el=document.getElementById('loginMsg');
+  const email=document.getElementById('email').value.trim();
+  if(!email){ el.textContent='اكتب بريدك أولا في خانة البريد الإلكتروني.'; el.className='msg err'; el.style.display='block'; return; }
+  const {error}=await sb.auth.resetPasswordForEmail(email, {redirectTo: location.origin+location.pathname});
+  el.textContent = error ? 'تعذّر إرسال الرابط: '+error.message : 'أُرسل رابط استعادة كلمة السر إلى بريدك. افتحه واتبع الخطوات.';
+  el.className = error ? 'msg err' : 'msg ok'; el.style.display='block';
+}
+// يظهر بعد فتح رابط الاستعادة من البريد
+function showNewPass(){
+  document.querySelector('#loginBox > .card').style.display='none';
+  document.getElementById('loginBox').classList.remove('hidden');
+  document.getElementById('newPassBox').style.display='';
+  document.getElementById('appBox').classList.add('hidden');
+}
+async function saveNewPass(){
+  const el=document.getElementById('newPassMsg');
+  const pw=document.getElementById('newPass').value;
+  if(pw.length<8){ el.textContent='كلمة السر يجب أن تكون 8 أحرف على الأقل.'; el.className='msg err'; el.style.display='block'; return; }
+  const {error}=await sb.auth.updateUser({password:pw});
+  if(error){ el.textContent='تعذّر الحفظ: '+error.message; el.className='msg err'; el.style.display='block'; return; }
+  document.getElementById('newPass').value='';
+  el.textContent='تم حفظ كلمة السر الجديدة. سجّل دخولك الآن.'; el.className='msg ok'; el.style.display='block';
+  await sb.auth.signOut();
+  document.getElementById('newPassBox').style.display='none';
+  document.querySelector('#loginBox > .card').style.display='';
 }
 function startDemo(){ enter(); }
 
@@ -1859,6 +1895,7 @@ const DEMO_PAYMENTS = [
 // ---------- تنفيذ ----------
 (async function init(){
   if(DEMO){ return; }
+  sb.auth.onAuthStateChange((event)=>{ if(event==='PASSWORD_RECOVERY') showNewPass(); });
   const {data}=await sb.auth.getSession();
   if(data.session){ await enter(); } else { show(document.getElementById('loginBox'),true); }
 })();
