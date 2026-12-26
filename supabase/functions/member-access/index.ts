@@ -17,6 +17,28 @@ async function sha(text: string): Promise<string> {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 const normCode = (c: string) => String(c || "").trim().toUpperCase();
+
+// تجزئة الرمز: PBKDF2-SHA256 مع ملح عشوائي لكل رمز. الصيغة: pbkdf2$<تكرار>$<ملح>$<تجزئة>
+const PBKDF2_ITER = 100000;
+const hexOf = (u: Uint8Array) => [...u].map((x) => x.toString(16).padStart(2, "0")).join("");
+async function pbkdf2Hex(code: string, saltHex: string, iter: number): Promise<string> {
+  const salt = Uint8Array.from(saltHex.match(/../g)!.map((h) => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256);
+  return hexOf(new Uint8Array(bits));
+}
+async function makeCodeHash(code: string): Promise<string> {
+  const saltHex = hexOf(crypto.getRandomValues(new Uint8Array(16)));
+  return `pbkdf2$${PBKDF2_ITER}$${saltHex}$${await pbkdf2Hex(code, saltHex, PBKDF2_ITER)}`;
+}
+// يتحقق من الرمز. الرموز القديمة (SHA-256 بلا ملح) تُقبل مرة وتُرقّى عند الدخول الناجح
+async function verifyCode(code: string, stored: string): Promise<{ ok: boolean; legacy: boolean }> {
+  if (stored.startsWith("pbkdf2$")) {
+    const [, iter, saltHex, hash] = stored.split("$");
+    return { ok: (await pbkdf2Hex(code, saltHex, Number(iter))) === hash, legacy: false };
+  }
+  return { ok: (await sha(code)) === stored, legacy: true };
+}
 function decodeB64(s: string): Uint8Array | null {
   try { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); } catch { return null; }
 }
@@ -54,7 +76,12 @@ async function accountView(acc: any) {
     pledge = { version: PLEDGE_VERSION, text: pledgeText(intake?.full_name || mem?.name || "", intake?.id_number || ""), accepted_at: pl?.accepted_at ?? null };
   }
   const onboarding = { intake_done: !!intake, pledge_done: !!pledge?.accepted_at, will_done: signed.length > 0 };
-  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed, pledge, intake, onboarding };
+  let notices: any[] = [];
+  if (acc.role === "member") {
+    const { data: nt } = await sb.from("member_notices").select("id,message,created_at").eq("member_id", acc.member_id).is("read_at", null).order("created_at");
+    notices = nt || [];
+  }
+  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed, pledge, intake, onboarding, notices };
 }
 
 Deno.serve(async (req) => {
@@ -73,23 +100,29 @@ Deno.serve(async (req) => {
   // قفل مؤقت بعد 5 محاولات خاطئة متتالية لمدة 15 دقيقة
   const { data: fail } = await sb.from("access_login_failures").select("fails,locked_until").eq("access_id", acc.id).maybeSingle();
   if (fail?.locked_until && new Date(fail.locked_until).getTime() > Date.now()) return json({ error: "locked" }, 429);
-  if ((await sha(normCode(code))) !== acc.code_hash) {
+  const verdict = await verifyCode(normCode(code), acc.code_hash);
+  if (!verdict.ok) {
     const n = (fail?.fails ?? 0) + 1;
     const lock = n >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
     await sb.from("access_login_failures").upsert({ access_id: acc.id, fails: lock ? 0 : n, locked_until: lock });
     return json({ error: "bad_code" }, 401);
   }
   if (fail) await sb.from("access_login_failures").delete().eq("access_id", acc.id);
+  if (verdict.legacy) await sb.from("access_accounts").update({ code_hash: await makeCodeHash(normCode(code)) }).eq("id", acc.id);
 
   // أول دخول بالرمز المؤقت: لا يُعرض شيء قبل تغيير الرمز
   if (action === "set_code") {
     const nc = normCode(body.new_code);
     if (nc.length < 6 || nc === normCode(code)) return json({ error: "weak_code" }, 400);
-    await sb.from("access_accounts").update({ code_hash: await sha(nc), must_change: false, last_login_at: new Date().toISOString() }).eq("id", acc.id);
+    await sb.from("access_accounts").update({ code_hash: await makeCodeHash(nc), must_change: false, last_login_at: new Date().toISOString() }).eq("id", acc.id);
     return json(await accountView({ ...acc, must_change: false }));
   }
   if (acc.must_change) return json({ must_change: true }, action === "login" ? 200 : 403);
 
+  if (action === "ack_notices") {
+    await sb.from("member_notices").update({ read_at: new Date().toISOString() }).eq("member_id", acc.member_id).is("read_at", null);
+    return json(await accountView(acc));
+  }
   if (action === "login" || action === "data") {
     if (action === "login") await sb.from("access_accounts").update({ last_login_at: new Date().toISOString() }).eq("id", acc.id);
     return json(await accountView(acc));

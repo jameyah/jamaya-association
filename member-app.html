@@ -107,6 +107,7 @@
   <section id="sMember" class="hidden">
     <div class="card" id="onbBox" style="display:none"></div>
     <div class="card" id="pledgeBox" style="display:none"></div>
+    <div class="card" id="noticeBox" style="display:none"></div>
     <div class="card">
       <h2 id="mName"></h2>
       <div class="muted" id="mUpdated"></div>
@@ -229,14 +230,30 @@ async function doSetCode(){
 function render(d){
   VIEW = d;
   $('logoutBtn').classList.remove('hidden');
-  renderMember(d); show('sMember');
+  renderMember(d); renderNotices(d); show('sMember');
+}
+
+// إشعارات المسؤول عن تغيير يخص شهرك أو مبلغك. لك حق الاعتراض عبر المسؤول.
+function renderNotices(d){
+  const box = $('noticeBox');
+  const n = (d && d.notices) || [];
+  if(!n.length){ box.style.display='none'; box.innerHTML=''; return; }
+  box.style.display='';
+  box.innerHTML = '<h3 style="margin:0 0 8px">إشعارات من المسؤول</h3>'
+    + n.map(x=>'<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:6px">'+esc(x.message)+'</div>').join('')
+    + '<div class="muted">إن كان لديك اعتراض على أي تغيير، تواصل مع المسؤول مباشرة.</div>'
+    + '<div class="row" style="margin-top:8px"><button class="sec" onclick="ackNotices()"><i class="ti ti-check"></i> تم الاطلاع</button></div>';
+}
+async function ackNotices(){
+  const r = await api('ack_notices');
+  if(r.status===200) render(r.body);
 }
 
 function renderOnboarding(d){
   const o = d.onboarding || { intake_done:true, pledge_done:true, will_done:true };
   const box = $('onbBox');
   const willCard = $('willBox').parentElement;
-  const rest = [...$('sMember').children].filter(el => el.id!=='onbBox' && el.id!=='pledgeBox' && el!==willCard);
+  const rest = [...$('sMember').children].filter(el => el.id!=='onbBox' && el.id!=='pledgeBox' && el.id!=='noticeBox' && el!==willCard);
   const step = !o.intake_done ? 1 : (!o.pledge_done ? 2 : (!o.will_done ? 3 : 0));
   const li = (ok, t) => '<li>'+(ok?'✔ ':'○ ')+t+'</li>';
   const checklist = '<ul style="padding-right:18px;line-height:2">'

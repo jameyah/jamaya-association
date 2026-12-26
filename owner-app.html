@@ -320,6 +320,8 @@ async function loadCurrent(){
   S.joined={}; S.changed={};
   S.members.forEach(m=>{ S.joined[m.id]=m.created_at; });
   (aRes.data||[]).forEach(r=>{ if(!S.changed[r.row_id]) S.changed[r.row_id]=r.created_at; });
+  // نشر تلقائي: بيانات البوابة تبقى مطابقة لآخر تعديل دون ضغط يدوي
+  if(S.access && S.access.length) await publishAccessSnapshots(true);
 }
 
 function memberName(id){ const m=S.members.find(x=>x.id===id); return m?m.name:'(عضو محذوف)'; }
@@ -527,6 +529,16 @@ async function deleteAssoc(id){
   if(!email){ say('تعذّر التحقق من حسابك. أعد تسجيل الدخول.', false); return; }
   const chk=await sb.auth.signInWithPassword({email, password:pw});
   if(chk.error){ say('كلمة المرور غير صحيحة. لم يُحذف شيء.', false); return; }
+  // حذف الملفات المرفوعة للجمعية من التخزين أولا (الإيصالات، وملفات الأعضاء)
+  for(const bucket of ['receipts','member-docs']){
+    const folders=await sb.storage.from(bucket).list(id,{limit:1000});
+    if(folders.error){ say('تعذّر قراءة ملفات الجمعية: '+folders.error.message, false); return; }
+    for(const f of (folders.data||[])){
+      const sub=await sb.storage.from(bucket).list(id+'/'+f.name,{limit:1000});
+      const paths=(sub.data||[]).filter(x=>x.id).map(x=>id+'/'+f.name+'/'+x.name);
+      if(paths.length){ const rm=await sb.storage.from(bucket).remove(paths); if(rm.error){ say('تعذّر حذف الملفات: '+rm.error.message, false); return; } }
+    }
+  }
   const {error}=await sb.from('associations').delete().eq('id',id);
   if(error){ say('لم تُحذف الجمعية: '+error.message, false); return; }
   say('حُذفت الجمعية وسجلاتها من قاعدة البيانات.', true);
@@ -601,7 +613,7 @@ function genAccessCode(){
 async function createAccess(role, memberId, guaranteeId){
   if(DEMO){ say('وضع العرض: لا تُنشأ رموز.', true); return; }
   const code=genAccessCode();
-  const hash=await sha256Hex(code);
+  const hash=await codeHash(code);
   const existing=(S.access||[]).find(a=> role==='member' ? a.member_id===memberId : a.guarantee_id===guaranteeId);
   let id;
   if(existing){
@@ -650,7 +662,13 @@ function memberSnapshotData(mem){
     guarantors:(S.guarantees||[]).filter(g=>g.member_id===mem.id).map(g=>({name:g.guarantor_name})),
     totals:{due, paid, scheduled:sched, payouts:paidOut, remaining:Math.max(0,sched-paidOut), debt:memberDebtLeft(mem.id)}};
 }
-async function publishAccessSnapshots(){
+// إشعار للعضو بتغيير يخص شهره أو مبلغه. يظهر له في البوابة، ويرد عليه المسؤول مباشرة
+async function notifyMember(memberId, text){
+  if(DEMO || !S.cur || !memberId) return;
+  await sb.from('member_notices').insert({association_id:S.cur.id, member_id:memberId, message:text});
+}
+
+async function publishAccessSnapshots(quiet){
   if(DEMO){ say('وضع العرض: لا يُنشر شيء.', true); return; }
   const accs=S.access||[];
   if(!accs.length){ say('لا توجد رموز دخول بعد.', false); return; }
@@ -661,8 +679,8 @@ async function publishAccessSnapshots(){
     if(data) out.push({access_id:a.id, association_id:S.cur.id, data, updated_at:new Date().toISOString()});
   }
   const {error}=await sb.from('access_snapshots').upsert(out,{onConflict:'access_id'});
-  if(error){ say('لم يُنشر: '+error.message, false); return; }
-  say('تم نشر بيانات '+out.length+' حساب في البوابة.', true);
+  if(error){ if(!quiet) say('لم يُنشر: '+error.message, false); return; }
+  if(!quiet) say('تم نشر بيانات '+out.length+' حساب في البوابة.', true);
 }
 function accessHtml(){
   const acc=S.access||[];
@@ -720,6 +738,15 @@ function willDraft(mem){
     +'التوقيع الإلكتروني / المصادقة: (يُعتمد عبر التوثيق الإلكتروني)\n'
     +'الشاهد الأول: (الاسم) | الرقم المدني: (الرقم) - الشاهد الثاني: (الاسم) | الرقم المدني: (الرقم) (إن لزم الأمر)\n'
     +'مسودة تحتاج مراجعة قانونية قبل الاعتماد.';
+}
+// تجزئة رمز الدخول: PBKDF2-SHA256 بملح عشوائي، بنفس صيغة البوابة
+async function codeHash(code){
+  const ITER=100000;
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const hex=u=>[...u].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const key=await crypto.subtle.importKey('raw', new TextEncoder().encode(String(code).trim().toUpperCase()), 'PBKDF2', false, ['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt, iterations:ITER}, key, 256);
+  return `pbkdf2$${ITER}$${hex(salt)}$${hex(new Uint8Array(bits))}`;
 }
 async function sha256Hex(text){
   const buf=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -943,6 +970,7 @@ async function saveShareCell(mid, month, raw){
   if(DEMO){ S.shareRec[mid+'|'+month]={member_id:mid, month_index:month, ...row}; say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
   const {error}=await sb.from('share_receipts').upsert({association_id:S.cur.id, member_id:mid, month_index:month, ...row, updated_at:new Date().toISOString()}, {onConflict:'member_id,month_index'});
   if(error){ say('لم يُحفظ: '+error.message, false); return renderShares(); }
+  await notifyMember(mid, 'تم تعديل استلامك في الشهر '+month+'. للاعتراض تواصل مع المسؤول.');
   S.shareRec[mid+'|'+month]={member_id:mid, month_index:month, ...row};
   say('تم الحفظ.', true);
   renderShares();
@@ -1033,6 +1061,7 @@ async function saveRole(id, field, value){
       const ok=await redistributeGrouped(row, v);
       if(!ok) return renderShares();
       if(DEMO){ say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
+      await notifyMember(row.member_id, 'تم تعديل مبلغ أحد استلاماتك، ووُزّع الفرق على بقية حصصك تلقائيا. للاعتراض تواصل مع المسؤول.');
       await loadCurrent(); say('تم الحفظ، ووُزّع الفرق على بقية الحصص.', true); return renderShares();
     }
   }
@@ -1040,6 +1069,7 @@ async function saveRole(id, field, value){
   const {error}=await sb.from('payout_roles').update({[field]:v}).eq('id',id);
   if(error){ say('لم يُحفظ: '+error.message, false); return renderShares(); }
   if(field==='member_id' || field==='role_no'){ await loadCurrent(); await recalcAllGrouped(); }
+  const rr=(S.roles||[]).find(x=>x.id===id); if(rr) await notifyMember(rr.member_id, 'تم تعديل أحد استلاماتك (الدور '+rr.role_no+'، المبلغ '+fmt(rr.amount)+' ريال). للاعتراض تواصل مع المسؤول.');
   await loadCurrent(); say('تم الحفظ.', true); renderShares();
 }
 async function addRole(){
@@ -1052,14 +1082,17 @@ async function addRole(){
   if(DEMO){ S.roles.push({id:'demo-'+Date.now(), member_id:first.id, role_no:nextNo, amount:amt}); return renderShares(); }
   const {error}=await sb.from('payout_roles').insert({association_id:S.cur.id, member_id:first.id, role_no:nextNo, amount:amt});
   if(error){ say('لم تُضَف: '+error.message, false); return; }
+  await notifyMember(first.id, 'أُضيف لك استلام جديد (الدور '+nextNo+'، المبلغ '+fmt(amt)+' ريال). للاعتراض تواصل مع المسؤول.');
   await loadCurrent(); await recalcAllGrouped(); await loadCurrent();
   say('أُضيف استلام جديد. عدّل رقم الدور والعضو والمبلغ.', true); renderShares();
 }
 async function deleteRole(id){
   if(!confirm('حذف هذا الاستلام؟')) return;
+  const row_del=(S.roles||[]).find(r=>r.id===id)||{};
   if(DEMO){ S.roles=S.roles.filter(r=>r.id!==id); return renderShares(); }
   const {error}=await sb.from('payout_roles').delete().eq('id',id);
   if(error){ say('لم يُحذف: '+error.message, false); return; }
+  await notifyMember(row_del.member_id, 'حُذف أحد استلاماتك (الدور '+row_del.role_no+'). للاعتراض تواصل مع المسؤول.');
   await loadCurrent(); await recalcAllGrouped(); await loadCurrent();
   say('تم الحذف.', true); renderShares();
 }
@@ -1088,6 +1121,7 @@ async function savePatch(id, patch, okText){
   if(DEMO){ Object.assign(m,patch); say('وضع العرض: لا يُحفظ.', true); renderSubs(); return; }
   const {error}=await sb.from('members').update(patch).eq('id',id);
   if(error){ say('لم يُحفظ: '+error.message, false); return; }
+  if('subscription' in patch) await notifyMember(id, 'تم تعديل اشتراكك الشهري إلى '+fmt(patch.subscription)+' ريال. للاعتراض تواصل مع المسؤول.');
   await loadCurrent();
   say(okText||'تم الحفظ.', true);
   renderSubs();
@@ -1513,6 +1547,7 @@ async function savePastPayment(){
     admin_note: note || 'دفعة سابقة أُدخلت يدويا'
   });
   if(error){ say('لم تُحفظ الدفعة: '+error.message, false); return; }
+  await notifyMember(memberId, 'سُجلت دفعة بمبلغ '+fmt(amount)+' ريال لشهر '+month+'.');
   say('تم حفظ الدفعة السابقة كمؤكدة.', true);
   await loadCurrent();
   renderCollect();
