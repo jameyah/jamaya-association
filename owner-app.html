@@ -272,7 +272,12 @@ async function grantCreator(){
   if(!email){ say('اكتب بريد الشخص الذي تمنحه الصلاحية.', false); return; }
   if(DEMO){ say('وضع العرض: لا تُمنح صلاحية.', true); return; }
   const {error}=await sb.rpc('grant_association_creator', {p_email:email});
-  if(error){ say('لم تُمنح الصلاحية: '+error.message, false); return; }
+  if(error){
+    const m=String(error.message||'');
+    const txt = /no account/i.test(m) ? 'لا يوجد حساب مسجَّل بهذا البريد. يجب أن يسجّل الشخص حسابا في التطبيق أولا، ثم تعيد المحاولة.'
+              : /not allowed/i.test(m) ? 'هذا الإجراء للمالك فقط.' : m;
+    say('لم تُمنح الصلاحية: '+txt, false); return;
+  }
   say('تم منح الصلاحية. يستطيع الآن تكوين جمعية وإدارتها.', true);
   document.getElementById('crEmail').value='';
   await loadAssocs(); renderAssocs();
