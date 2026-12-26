@@ -291,7 +291,7 @@ async function loadCurrent(){
   if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; S.guarantees=[]; S.payouts=[]; S.wills=[]; S.pledges={}; S.intake={}; S.access=[]; S.profiles={}; return; }
   const id=S.cur.id;
   const [mRes,pRes,aRes,cRes,dRes,gRes,prRes]=await Promise.all([
-    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status,shares,share_spread').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
+    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status,shares,share_spread,share_calc').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
     sb.from('payments').select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at').eq('association_id',id).order('submitted_at',{ascending:false,nullsFirst:false}),
     sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false}),
     sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month'),
@@ -327,7 +327,7 @@ function receiptNo(p){ return 'R-'+String(p.id).slice(0,8).toUpperCase(); }
 function curM(){ return S.cur.months||60; }
 function curPlan(){
   const M=curM();
-  if(S.cur && S.cur.distribution_mode==='shares') return shareSplit()==='member' ? rolesPlan(M) : sharePlan(M);
+  if(S.cur && S.cur.distribution_mode==='shares') return rolesPlan(M);
   return computePyramid(S.members, M, S.changes||[]);
 }
 // نمط الحصص: الاستلام يُدخله المسؤول يدويا لكل عضو وشهر
@@ -1021,7 +1021,29 @@ async function saveShareMember(mid, raw){
   const val=Number(S.cur.share_value||0);
   if(!(val>0)){ say('اكتب قيمة السهم أولا.', false); return; }
   if(!(Math.round(v)===v && v>=1)){ say('عدد الأسهم رقم صحيح 1 أو أكثر.', false); return; }
-  return savePatch(mid, {shares:v, subscription:v*val}, 'تم حفظ عدد أسهم العضو.');
+  await savePatch(mid, {shares:v, subscription:v*val}, 'تم حفظ عدد أسهم العضو.');
+  await loadCurrent(); await recalcAllGrouped(); await loadCurrent(); renderShares();
+}
+const r3=x=>Math.round(x*1000)/1000;
+// المجتمع (تلقائي): قيمة أسهم العضو تُقسم على عدد حصصه بالتساوي، والباقي يذهب للحصة الأخيرة
+async function recalcGrouped(m){
+  const val=Number(S.cur.share_value||0);
+  if(!(val>0) || m.share_spread!=='grouped' || m.share_calc==='manual') return;
+  const rows=(S.roles||[]).filter(r=>r.member_id===m.id).sort((a,b)=>Number(a.role_no)-Number(b.role_no));
+  if(!rows.length) return;
+  const total=r3(Number(m.shares||1)*val);
+  const each=r3(total/rows.length);
+  for(let i=0;i<rows.length;i++){
+    const amt = i===rows.length-1 ? r3(total-each*(rows.length-1)) : each;
+    rows[i].amount=amt;
+    if(!DEMO) await sb.from('payout_roles').update({amount:amt}).eq('id',rows[i].id);
+  }
+}
+async function recalcAllGrouped(){
+  for(const m of S.members){ await recalcGrouped(m); }
+}
+async function saveMemberCalc(mid, v){
+  await savePatch(mid, {share_calc:v}, 'تم حفظ طريقة حساب المبلغ.');
 }
 async function saveShareSolo(on){
   const shared=new Set();
@@ -1046,6 +1068,7 @@ async function saveRole(id, field, value){
   if(DEMO){ const r=S.roles.find(x=>x.id===id); if(r) r[field]=v; say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
   const {error}=await sb.from('payout_roles').update({[field]:v}).eq('id',id);
   if(error){ say('لم يُحفظ: '+error.message, false); return renderShares(); }
+  if(field==='member_id' || field==='role_no'){ await loadCurrent(); await recalcAllGrouped(); }
   await loadCurrent(); say('تم الحفظ.', true); renderShares();
 }
 async function addRole(){
@@ -1053,22 +1076,26 @@ async function addRole(){
   const nextNo=roles.length? Math.max(...roles.map(r=>Number(r.role_no)))+1 : 1;
   const first=S.members[0];
   if(!first){ say('أضف أعضاء أولا.', false); return; }
-  const amt=Number(first.subscription||0)>0 ? Number(first.subscription) : 1;
+  const isMember=shareSplit()==='member';
+  const amt = isMember ? (Number(first.subscription||0)>0 ? Number(first.subscription) : 1) : Number(S.cur.share_value||1);
   if(DEMO){ S.roles.push({id:'demo-'+Date.now(), member_id:first.id, role_no:nextNo, amount:amt}); return renderShares(); }
   const {error}=await sb.from('payout_roles').insert({association_id:S.cur.id, member_id:first.id, role_no:nextNo, amount:amt});
   if(error){ say('لم تُضَف: '+error.message, false); return; }
-  await loadCurrent(); say('أُضيف استلام جديد. عدّل رقم الدور والعضو والمبلغ.', true); renderShares();
+  await loadCurrent(); await recalcAllGrouped(); await loadCurrent();
+  say('أُضيف استلام جديد. عدّل رقم الدور والعضو والمبلغ.', true); renderShares();
 }
 async function deleteRole(id){
   if(!confirm('حذف هذا الاستلام؟')) return;
   if(DEMO){ S.roles=S.roles.filter(r=>r.id!==id); return renderShares(); }
   const {error}=await sb.from('payout_roles').delete().eq('id',id);
   if(error){ say('لم يُحذف: '+error.message, false); return; }
-  await loadCurrent(); say('تم الحذف.', true); renderShares();
+  await loadCurrent(); await recalcAllGrouped(); await loadCurrent();
+  say('تم الحذف.', true); renderShares();
 }
 
 async function saveMemberSpread(mid, value){
-  return savePatch(mid, {share_spread:value}, 'تم حفظ نوع الاستلام للعضو.');
+  await savePatch(mid, {share_spread:value}, 'تم حفظ نوع الاستلام للعضو.');
+  await loadCurrent(); await recalcAllGrouped(); await loadCurrent(); renderShares();
 }
 
 async function saveShareValue(){
@@ -1080,7 +1107,7 @@ async function saveShareValue(){
   // تحديث اشتراك كل عضو = عدد أسهمه × قيمة السهم
   await Promise.all(S.members.map(m=>sb.from('members').update({subscription:Number(m.shares||1)*v}).eq('id',m.id)));
   await loadAssocs(); S.cur=S.assocs.find(a=>a.id===S.cur.id)||S.cur;
-  await loadCurrent();
+  await loadCurrent(); await recalcAllGrouped(); await loadCurrent();
   say('تم حفظ قيمة السهم، وحُدّث اشتراك كل عضو.', true);
   renderShares();
 }
@@ -1111,55 +1138,54 @@ function setField(id, field, value){
 
 function renderShares(){
   const box=document.getElementById('p-subs');
-  const M=curM(), split=shareSplit(), isMember=split==='member';
+  const M=curM(), isMember=shareSplit()==='member';
   const val=Number(S.cur.share_value||0);
   const totalShares=S.members.reduce((t,m)=>t+Number(m.shares||1),0);
   const plan=curPlan();
-  const r3=x=>Math.round(x*1000)/1000;
+  const roles=(S.roles||[]).slice().sort((x,y)=>(x.role_no-y.role_no)||String(x.created_at||'').localeCompare(String(y.created_at||'')));
+  const totalRoles=r3(roles.reduce((t,r)=>t+Number(r.amount||0),0));
+  const potM=r3(S.members.reduce((t,m)=>t+Number(m.subscription||0),0)*M);
+  const diff=r3(potM-totalRoles);
+  const diffTxt = Math.abs(diff)<0.001 ? '<span>مطابق: مجموع الاستلامات يساوي مجموع الاشتراكات المتوقعة.</span>'
+    : diff>0 ? `<span class="bad">فائض غير موزع: ${fmt(diff)} ريال. أضف استلامات أو ارفع المبالغ.</span>`
+    : `<span class="bad">الاستلامات أكثر من المتوقع بـ ${fmt(-diff)} ريال. عدّل المبالغ.</span>`;
+
   let h=`<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-adjustments"></i> نمط ${shareModeName()}</h3>
     <div class="muted">${isMember?'لكل عضو اشتراكه الشهري، ويحدد المسؤول أدوار الاستلام ومبلغ كل دور. المجمّع يصرف الأدوار بالترتيب حتى تكتمل، وإن تشارك أكثر من شخص في دور يُقسم المبلغ حسب مبلغ كل واحد.'
-      :'كل سهم له قيمة واحدة، والعضو يدفع قيمة كل أسهمه دفعة واحدة كل شهر.'}
-    ترتيب الصرف: ${esc(S.cur.share_order||'—')}</div>
+      :'كل سهم له قيمته. المتفرق: كل سهم استلام مستقل برقم ترتيب. المجتمع: أسهم العضو وحدة واحدة تُقسم على عدد حصصه.'}
+      ترتيب الصرف: ${esc(S.cur.share_order||'—')}</div>
     ${isMember?'':`<div class="row" style="margin-top:8px"><div><label>قيمة السهم (ريال)</label><input id="shVal" type="number" min="0" step="0.001" value="${val||''}" style="width:140px"></div><button class="sec" onclick="saveShareValue()"><i class="ti ti-device-floppy"></i> حفظ قيمة السهم</button></div>
     <div class="muted" style="margin-top:6px">إجمالي الأسهم: ${totalShares} · القدرة الشهرية: ${fmt(totalShares*val)} ريال</div>`}
   </div>`;
 
-  h+=`<div class="card"><h3 style="margin:0 0 8px">الأعضاء</h3><div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>${isMember?'الاشتراك الشهري':'عدد الأسهم'}</th>${isMember?'':'<th>نوع الاستلام</th>'}<th>المستحق شهريا</th></tr></thead><tbody>`;
+  h+=`<div class="card"><h3 style="margin:0 0 8px">الأعضاء</h3><div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>${isMember?'الاشتراك الشهري':'عدد الأسهم'}</th>${isMember?'':'<th>نوع الاستلام</th><th>طريقة حساب المبلغ</th>'}<th>المستحق شهريا</th></tr></thead><tbody>`;
   S.members.forEach((m,idx)=>{
     const input = isMember
       ? `<input type="number" min="0" step="0.001" value="${m.subscription??''}" style="width:110px" onchange="saveShareMember('${m.id}',this.value)">`
       : `<input type="number" min="1" step="1" value="${m.shares||1}" style="width:90px" onchange="saveShareMember('${m.id}',this.value)">`;
-    const spread = isMember ? '' : `<td><select onchange="saveMemberSpread('${m.id}',this.value)"><option value="scattered" ${m.share_spread!=='grouped'?'selected':''}>متفرقة</option><option value="grouped" ${m.share_spread==='grouped'?'selected':''}>مجتمعة</option></select></td>`;
-    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${input}</td>${spread}<td>${fmt(m.subscription)}</td></tr>`;
+    const extra = isMember ? '' : `<td><select onchange="saveMemberSpread('${m.id}',this.value)"><option value="scattered" ${m.share_spread!=='grouped'?'selected':''}>متفرق</option><option value="grouped" ${m.share_spread==='grouped'?'selected':''}>مجتمع</option></select></td>
+      <td>${m.share_spread==='grouped' ? `<select onchange="saveMemberCalc('${m.id}',this.value)"><option value="auto" ${m.share_calc!=='manual'?'selected':''}>تلقائي (قيمة الأسهم ÷ عدد الحصص)</option><option value="manual" ${m.share_calc==='manual'?'selected':''}>يدوي</option></select>` : '—'}</td>`;
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${input}</td>${extra}<td>${fmt(m.subscription)}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
 
-  if(isMember){
-    const roles=(S.roles||[]).slice().sort((x,y)=>(x.role_no-y.role_no)||String(x.created_at||'').localeCompare(String(y.created_at||'')));
-    const totalRoles=r3(roles.reduce((t,r)=>t+Number(r.amount||0),0));
-    const potM=r3(S.members.reduce((t,m)=>t+Number(m.subscription||0),0)*M);
-    const diff=r3(potM-totalRoles);
-    const diffTxt = Math.abs(diff)<0.001 ? '<span>مطابق: مجموع الاستلامات يساوي مجموع الاشتراكات المتوقعة.</span>'
-      : diff>0 ? `<span class="bad">فائض غير موزع: ${fmt(diff)} ريال. أضف استلامات أو ارفع المبالغ.</span>`
-      : `<span class="bad">الاستلامات أكثر من المتوقع بـ ${fmt(-diff)} ريال. عدّل المبالغ.</span>`;
-    h+=`<div class="card"><h3 style="margin:0 0 8px">أدوار الاستلام</h3>
-      <div class="row"><div><label>نوع الاستلام</label><select onchange="saveShareSolo(this.value==='single')"><option value="shared" ${S.cur.share_solo?'':'selected'}>مشترك</option><option value="single" ${S.cur.share_solo?'selected':''}>مفرد</option></select></div></div>
-      <div class="muted">رقم الدور يحدد الترتيب. ${S.cur.share_solo?'الاستلام مفرد: كل دور لشخص واحد، ويأخذ كل شخص مبلغه كاملا، ويُصرف للتالي ما تبقى من المجمّع.':'الاستلام مشترك: نفس رقم الدور لأكثر من عضو، ويُقسم المبلغ حسب مبلغ كل واحد.'}</div>
-      <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>الدور</th><th class="c2">العضو</th><th>مبلغ الاستلام</th><th>إجراء</th></tr></thead><tbody>`;
-    roles.forEach(r=>{
-      h+=`<tr><td><input type="number" min="1" step="1" value="${r.role_no}" style="width:70px" onchange="saveRole('${r.id}','role_no',this.value)"></td>
-        <td class="c2"><select onchange="saveRole('${r.id}','member_id',this.value)">${S.members.map(m=>`<option value="${m.id}" ${m.id===r.member_id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></td>
-        <td><input type="number" min="0.001" step="0.001" value="${r.amount}" style="width:110px" onchange="saveRole('${r.id}','amount',this.value)"></td>
-        <td><button class="warn" onclick="deleteRole('${r.id}')"><i class="ti ti-trash"></i> حذف</button></td></tr>`;
-    });
-    if(!roles.length) h+='<tr><td colspan="4">لا توجد استلامات بعد.</td></tr>';
-    h+=`</tbody></table></div>
-      <div class="row" style="margin-top:8px"><button onclick="addRole()"><i class="ti ti-plus"></i> إضافة استلام</button></div>
-      <div class="muted" style="margin-top:8px">مجموع الاستلامات: ${fmt(totalRoles)} ريال · المتوقع من الاشتراكات: ${fmt(potM)} ريال · ${diffTxt}</div></div>`;
-  }
+  h+=`<div class="card"><h3 style="margin:0 0 8px">أدوار الاستلام</h3>
+    <div class="row"><div><label>نوع الاستلام</label><select onchange="saveShareSolo(this.value==='single')"><option value="shared" ${S.cur.share_solo?'':'selected'}>مشترك</option><option value="single" ${S.cur.share_solo?'selected':''}>مفرد</option></select></div></div>
+    <div class="muted">رقم الدور يحدد الترتيب. ${S.cur.share_solo?'الاستلام مفرد: كل دور لشخص واحد.':'الاستلام مشترك: نفس رقم الدور لأكثر من عضو، ويُقسم المبلغ حسب مبلغ كل واحد.'}</div>
+    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>الدور</th><th class="c2">العضو</th><th>مبلغ الاستلام</th><th>إجراء</th></tr></thead><tbody>`;
+  roles.forEach(r=>{
+    h+=`<tr><td><input type="number" min="1" step="1" value="${r.role_no}" style="width:70px" onchange="saveRole('${r.id}','role_no',this.value)"></td>
+      <td class="c2"><select onchange="saveRole('${r.id}','member_id',this.value)">${S.members.map(m=>`<option value="${m.id}" ${m.id===r.member_id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></td>
+      <td><input type="number" min="0.001" step="0.001" value="${r.amount}" style="width:110px" onchange="saveRole('${r.id}','amount',this.value)"></td>
+      <td><button class="warn" onclick="deleteRole('${r.id}')"><i class="ti ti-trash"></i> حذف</button></td></tr>`;
+  });
+  if(!roles.length) h+='<tr><td colspan="4">لا توجد استلامات بعد.</td></tr>';
+  h+=`</tbody></table></div>
+    <div class="row" style="margin-top:8px"><button onclick="addRole()"><i class="ti ti-plus"></i> إضافة استلام</button></div>
+    <div class="muted" style="margin-top:8px">مجموع الاستلامات: ${fmt(totalRoles)} ريال · المتوقع من الاشتراكات: ${fmt(potM)} ريال · ${diffTxt}</div></div>`;
 
   h+=`<div class="card"><h3 style="margin:0 0 8px">جدول الاستلامات</h3>
-    <div class="muted">${isMember?'الجدول محسوب تلقائيا من الأدوار، ولا يُعدَّل يدويا.':'اكتب عدد الأسهم التي استلمها العضو في ذلك الشهر. القيمة تُحسب تلقائيا.'} الشهر الذي مجموعه لا يطابق الصحيح يظهر بالأحمر.</div>
+    <div class="muted">الجدول محسوب تلقائيا من أدوار الاستلام، ولا يُعدَّل يدويا. الشهر الذي مجموعه لا يطابق الصحيح يظهر بالأحمر.</div>
     <div class="sheet" style="max-height:72vh"><table class="xl"><thead><tr><th class="c1">الشهر</th>`;
   S.members.forEach((m,idx)=>{ h+=`<th>${idx+1}. ${esc(m.name)}</th>`; });
   h+=`<th>المجموع</th></tr></thead><tbody>`;
@@ -1168,35 +1194,24 @@ function renderShares(){
     let rowTot=0;
     h+=`<tr><td class="c1">${i} · ${monthLabel(S.cur.start_month||'2022-10-01',i-1)}</td>`;
     S.members.forEach((m,idx)=>{
-      if(isMember){
-        const amt=Number((plan.cell[i]&&plan.cell[i][m.id])||0);
-        rowTot+=amt; colTot[idx]+=amt;
-        h+=`<td>${amt?fmt(amt):'—'}</td>`;
-      } else {
-        const r=S.shareRec[m.id+'|'+i];
-        const sh=Number(r?r.shares:0);
-        rowTot+=sh; colTot[idx]+=sh;
-        h+=`<td><input type="number" min="0" step="1" value="${sh||''}" style="width:90px" onchange="saveShareCell('${m.id}',${i},this.value)"></td>`;
-      }
+      const amt=Number((plan.cell[i]&&plan.cell[i][m.id])||0);
+      rowTot+=amt; colTot[idx]+=amt;
+      h+=`<td>${amt?fmt(amt):'—'}</td>`;
     });
-    h+=`<td>${isMember?fmt(rowTot):rowTot}</td></tr>`;
+    h+=`<td>${fmt(rowTot)}</td></tr>`;
   }
-  h+='</tbody></table></div>';
+  h+='</tbody></table></div></div>';
+
   h+=`<div class="muted" style="margin-top:8px">ملخص كل عضو:</div><div class="sheet"><table class="xl"><thead><tr><th class="c2">الاسم</th><th>المستلم</th><th>المطلوب</th><th>الحالة</th></tr></thead><tbody>`;
   S.members.forEach((m,idx)=>{
-    if(isMember){
-      const ent=r3((S.roles||[]).filter(r=>r.member_id===m.id).reduce((t,r)=>t+Number(r.amount||0),0));
-      const got=r3(colTot[idx]);
-      const left=r3(ent-got);
-      h+=`<tr><td class="c2">${esc(m.name)}</td><td>${fmt(got)}</td><td>${fmt(ent)}</td><td class="${left>0.001?'bad':''}">${Math.abs(left)<0.001?'مكتمل':'متبقي '+fmt(left)+' ريال'}</td></tr>`;
-    } else {
-      const got=colTot[idx];
-      const want=Number(m.shares||1);
-      let ok = got===want;
-      const grouped = m.share_spread==='grouped';
-      if(grouped && ok){ let c=0; for(let i=1;i<=M;i++){ const r=S.shareRec[m.id+'|'+i]; if(r&&Number(r.shares)>0) c++; } ok = c<=1; }
-      h+=`<tr><td class="c2">${esc(m.name)}</td><td>${got}</td><td>${want}</td><td class="${ok?'':'bad'}">${ok?'مكتمل':'غير مكتمل'}${grouped&&!ok?' (الأسهم المجتمعة تُصرف في شهر واحد)':''}</td></tr>`;
-    }
+    const rowsSum=r3(roles.filter(r=>r.member_id===m.id).reduce((t,r)=>t+Number(r.amount||0),0));
+    const ent = isMember ? rowsSum : r3(Number(m.shares||1)*val);
+    const got=r3(colTot[idx]);
+    const left=r3(ent-got);
+    let status = Math.abs(left)<0.001 ? 'مكتمل' : 'متبقي '+fmt(left)+' ريال';
+    let bad = left>0.001;
+    if(!isMember && Math.abs(rowsSum-ent)>0.001){ status='الاستلامات المسجلة '+fmt(rowsSum)+' ولا تطابق المطلوب '+fmt(ent); bad=true; }
+    h+=`<tr><td class="c2">${esc(m.name)}</td><td>${fmt(got)}</td><td>${fmt(ent)}</td><td class="${bad?'bad':''}">${status}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
   box.innerHTML=h;
