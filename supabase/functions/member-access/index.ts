@@ -21,6 +21,17 @@ function decodeB64(s: string): Uint8Array | null {
   try { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); } catch { return null; }
 }
 
+// نص التعهد الثابت (نسخة معتمدة). تغيير النص يتطلب نسخة جديدة من الإصدار.
+const PLEDGE_VERSION = "v1";
+const pledgeText = (name: string, idNo: string) =>
+  "إقرار وتعهد إلكتروني بالانضمام والالتزام بضوابط الجمعية\n" +
+  "أقر أنا: " + name + "، الرقم المدني: " + (idNo || "(غير مسجل)") + "، وبكامل أهليتي، بموافقتي التامة على الانضمام إلى الجمعية، وأتعهد بالآتي:\n" +
+  "1. الالتزام بالسداد المنتظم في موعد استحقاق كل شهر، وفق كشف الحساب المعروض في البوابة.\n" +
+  "2. الاستمرارية وعدم الانسحاب بعد بدء الجمعية إلا بموافقة إدارة الجمعية وتوفير بديل موثوق.\n" +
+  "3. في حال استلامي لدوري في الجمعية، ألتزم بالاستمرار في سداد الأقساط المتبقية عليّ في مواعيدها حتى نهاية الجمعية.\n" +
+  "4. أتحمل مسؤولية صحة البيانات المسجلة باسمي، وألتزم بتحديث رقم الهاتف والحساب البنكي عند تغييرهما.\n" +
+  "5. أقر باطلاعي على نظام عمل الجمعية وشروطها.";
+
 async function accountView(acc: any) {
   const { data: snap } = await sb.from("access_snapshots").select("data,updated_at").eq("access_id", acc.id).maybeSingle();
   let will: any = null;
@@ -33,7 +44,14 @@ async function accountView(acc: any) {
       .eq("member_id", acc.member_id).eq("status", "signed").order("signed_at", { ascending: false });
     signed = s || [];
   }
-  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed };
+  let pledge: any = null;
+  if (acc.role === "member") {
+    const { data: mem } = await sb.from("members").select("name").eq("id", acc.member_id).maybeSingle();
+    const { data: prof } = await sb.from("member_profiles").select("id_number").eq("member_id", acc.member_id).maybeSingle();
+    const { data: pl } = await sb.from("member_pledges").select("accepted_at").eq("member_id", acc.member_id).eq("version", PLEDGE_VERSION).maybeSingle();
+    pledge = { version: PLEDGE_VERSION, text: pledgeText(mem?.name || "", prof?.id_number || ""), accepted_at: pl?.accepted_at ?? null };
+  }
+  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed, pledge };
 }
 
 Deno.serve(async (req) => {
@@ -71,6 +89,16 @@ Deno.serve(async (req) => {
 
   if (action === "login" || action === "data") {
     if (action === "login") await sb.from("access_accounts").update({ last_login_at: new Date().toISOString() }).eq("id", acc.id);
+    return json(await accountView(acc));
+  }
+
+  if (action === "accept_pledge") {
+    if (acc.role !== "member") return json({ error: "forbidden" }, 403);
+    if (body.agree !== true) return json({ error: "need_agree" }, 400);
+    await sb.from("member_pledges").upsert(
+      { association_id: acc.association_id, member_id: acc.member_id, version: PLEDGE_VERSION,
+        accepted_at: new Date().toISOString(), user_agent: String(body.user_agent || "").slice(0, 300) },
+      { onConflict: "member_id,version", ignoreDuplicates: true });
     return json(await accountView(acc));
   }
 

@@ -78,6 +78,7 @@
 
   <!-- بيانات العضو -->
   <section id="sMember" class="hidden">
+    <div class="card" id="pledgeBox" style="display:none"></div>
     <div class="card">
       <h2 id="mName"></h2>
       <div class="muted" id="mUpdated"></div>
@@ -155,6 +156,7 @@ function errText(e){
     no_signature:'وقّع في المربع أولا.',
     need_agree:'ضع علامة الموافقة قبل التوقيع.',
     no_draft:'لا توجد وصية بانتظار توقيعك.',
+    forbidden:'هذا الإجراء غير متاح لحسابك.',
     hash_mismatch:'نص الوصية تغيّر بعد إعداده. اطلب من المسؤول إعادة الإرسال.',
     upload_failed:'تعذّر حفظ التوقيع. حاول مرة أخرى.',
     save_failed:'تعذّر حفظ التوقيع. حاول مرة أخرى.'
@@ -188,7 +190,30 @@ function render(d){
   renderMember(d); show('sMember');
 }
 
+function renderPledge(pl){
+  const box = $('pledgeBox');
+  if(!pl){ box.style.display='none'; return; }
+  box.style.display='';
+  if(pl.accepted_at){
+    box.innerHTML = '<h3 style="margin:0 0 8px">إقرار الانضمام والتعهد</h3><div class="msg ok">وافقت على هذا التعهد بتاريخ '+esc(String(pl.accepted_at).slice(0,16).replace('T',' '))+'</div><details style="margin-top:8px"><summary>عرض نص التعهد</summary><pre>'+esc(pl.text)+'</pre></details>';
+  } else {
+    box.innerHTML = '<h3 style="margin:0 0 8px">إقرار الانضمام والتعهد</h3><div class="muted">اقرأ النص كاملا قبل الموافقة.</div>'
+      + '<pre>'+esc(pl.text)+'</pre>'
+      + '<label style="display:flex;align-items:center;gap:6px;margin-top:8px"><input id="pledgeAgree" type="checkbox"> قرأت التعهد وأوافق عليه</label>'
+      + '<div style="margin-top:10px"><button onclick="acceptPledge()"><i class="ti ti-check"></i> أوافق على التعهد</button></div>'
+      + '<div id="pledgeMsg"></div>';
+  }
+}
+
+async function acceptPledge(){
+  if(!$('pledgeAgree') || !$('pledgeAgree').checked){ msg($('pledgeMsg'),'ضع علامة الموافقة أولا.',false); return; }
+  const r = await api('accept_pledge', { agree:true, user_agent: navigator.userAgent });
+  if(r.status!==200){ msg($('pledgeMsg'), errText(r.body.error), false); return; }
+  render(r.body);
+}
+
 function renderMember(d){
+  renderPledge(d.pledge);
   const s = d.snapshot || null;
   $('mName').textContent = s ? (s.name||'') : 'لا توجد بيانات منشورة بعد';
   $('mUpdated').textContent = d.snapshot_at ? 'آخر تحديث: '+String(d.snapshot_at).slice(0,16).replace('T',' ') : 'لم يُنشر كشف الحساب بعد.';
