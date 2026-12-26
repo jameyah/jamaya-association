@@ -330,6 +330,55 @@ function onSelfieFile(input){
 
 let CARD_JPG = null;
 // يقتطع منتصف الصورة بنسبة البطاقة (1.586) ويحوّلها إلى JPEG
+// قراءة تلقائية داخل الهاتف (بدون إرسال الصورة لأي خدمة): الرقم المدني وتاريخ الانتهاء
+// القراءة قد تخطئ، لذلك يراجعها العضو قبل الحفظ.
+let TESS_READY = null;
+function loadTesseract(){
+  if(window.Tesseract) return Promise.resolve();
+  if(!TESS_READY){
+    TESS_READY = new Promise((res, rej) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      sc.onload = res; sc.onerror = () => rej(new Error('load'));
+      document.head.appendChild(sc);
+    });
+  }
+  return TESS_READY;
+}
+function toLatinDigits(t){ return String(t||'').replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0)-0x0660)).replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0)-0x06F0)); }
+function parseCardText(text){
+  const t = toLatinDigits(text);
+  let id = null;
+  const m8 = t.match(/(?<!\d)\d{8}(?!\d)/); if(m8) id = m8[0];
+  let expiry = null;
+  const dates = [];
+  for(const m of t.matchAll(/(\d{1,2})[\/\-.\s](\d{1,2})[\/\-.\s](\d{4})/g)){
+    dates.push(m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'));
+  }
+  for(const m of t.matchAll(/(\d{4})[\/\-.\s](\d{1,2})[\/\-.\s](\d{1,2})/g)){
+    dates.push(m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'));
+  }
+  if(dates.length) expiry = dates.sort().slice(-1)[0];
+  return {id, expiry};
+}
+async function readCardAuto(dataUrl){
+  try{
+    await loadTesseract();
+    const r = await Tesseract.recognize(dataUrl, 'eng');
+    const got = parseCardText(r.data && r.data.text);
+    const idEl = $('inId'), exEl = $('inExpiry');
+    if(idEl && !idEl.value && got.id) idEl.value = got.id;
+    if(exEl && !exEl.value && got.expiry) exEl.value = got.expiry;
+    if(got.id || got.expiry){
+      msg($('intakeMsg'), 'قراءة تلقائية: راجع الرقم المدني وتاريخ الانتهاء وصححهما قبل الحفظ.', true);
+    } else {
+      msg($('intakeMsg'), 'لم أتمكن من قراءة البطاقة تلقائيا. أدخل البيانات يدويا.', false);
+    }
+  }catch(e){
+    msg($('intakeMsg'), 'تعذّرت القراءة التلقائية. أدخل البيانات يدويا.', false);
+  }
+}
+
 function onCardFile(input){
   const f = input.files && input.files[0];
   if(!f) return;
@@ -345,6 +394,7 @@ function onCardFile(input){
     c.width = outW; c.height = Math.round(outW/R);
     c.getContext('2d').drawImage(img, sx, sy, cw, ch, 0, 0, c.width, c.height);
     CARD_JPG = c.toDataURL('image/jpeg', 0.85);
+    readCardAuto(CARD_JPG);
     $('cardPreview').innerHTML = '<div class="muted">معاينة البطاقة بعد الاقتطاع:</div><img src="'+CARD_JPG+'" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:6px">';
     URL.revokeObjectURL(url);
   };
