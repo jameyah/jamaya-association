@@ -107,10 +107,25 @@ Deno.serve(async (req) => {
     if (!/^[0-9]{7,15}$/.test(phone)) return json({ error: "bad_phone" }, 400);
     if (birth_date && !/^\d{4}-\d{2}-\d{2}$/.test(birth_date)) return json({ error: "bad_birth" }, 400);
     if (address.length > 200) return json({ error: "bad_address" }, 400);
-    const { error } = await sb.from("member_intake").upsert({
+    // صورة البطاقة بعد اقتطاعها في المتصفح: JPEG فقط، بحد أقصى 1.5 ميغابايت
+    let cardPath: string | null = null;
+    const cardB64 = String(body.card_image_base64 || "").replace(/^data:image\/jpeg;base64,/, "");
+    if (cardB64) {
+      const cardBytes = decodeB64(cardB64);
+      if (!cardBytes || cardBytes.length > 1.5 * 1024 * 1024) return json({ error: "bad_card_image" }, 400);
+      cardPath = `${acc.association_id}/${acc.member_id}/id-card-${Date.now()}.jpg`;
+      const up = await sb.storage.from("member-docs").upload(cardPath, cardBytes, { contentType: "image/jpeg" });
+      if (up.error) return json({ error: "upload_failed" }, 500);
+    } else {
+      const { data: prev } = await sb.from("member_intake").select("id_card_path").eq("member_id", acc.member_id).maybeSingle();
+      if (!prev?.id_card_path) return json({ error: "card_required" }, 400);
+    }
+    const row: any = {
       member_id: acc.member_id, association_id: acc.association_id, full_name, id_number, phone,
       birth_date: birth_date || null, address: address || null, updated_at: new Date().toISOString(),
-    }, { onConflict: "member_id" });
+    };
+    if (cardPath) row.id_card_path = cardPath;
+    const { error } = await sb.from("member_intake").upsert(row, { onConflict: "member_id" });
     if (error) return json({ error: "save_failed" }, 500);
     return json(await accountView(acc));
   }

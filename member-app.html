@@ -190,6 +190,8 @@ function errText(e){
     bad_phone:'رقم الهاتف يجب أن يكون أرقاما فقط (7 إلى 15 رقما).',
     bad_birth:'تاريخ الميلاد غير صحيح.',
     bad_address:'العنوان طويل جدا (200 حرف كحد أقصى).',
+    card_required:'التقط صورة البطاقة الشخصية أولا.',
+    bad_card_image:'صورة البطاقة كبيرة جدا أو غير صالحة. جرّب صورة أخرى.',
     intake_required:'أكمل خطوة التسجيل أولا.',
     pledge_required:'وافق على التعهد قبل التوقيع.',
     onboarding_incomplete:'أكمل خطوات التسجيل والتعهد والوصية أولا.',
@@ -252,6 +254,10 @@ function renderOnboarding(d){
         + '<div style="margin-top:8px"><label>رقم الهاتف</label><input id="inPhone" inputmode="numeric" value="'+esc(it.phone||'')+'" style="width:100%"></div>'
         + '<div style="margin-top:8px"><label>تاريخ الميلاد</label><input id="inBirth" type="date" value="'+esc(it.birth_date||'')+'" style="width:100%"></div>'
         + '<div style="margin-top:8px"><label>العنوان (اختياري)</label><input id="inAddr" value="'+esc(it.address||'')+'" style="width:100%"></div>'
+        + '<div style="margin-top:10px"><label>صورة البطاقة الشخصية</label>'
+        + '<div class="muted">ضع البطاقة كاملة داخل المنتصف وصوّرها بإضاءة جيدة. يقتطع التطبيق البطاقة وحدها.</div>'
+        + '<input id="inCard" type="file" accept="image/*" capture="environment" onchange="onCardFile(this)" style="margin-top:6px"></div>'
+        + '<div id="cardPreview" style="margin-top:8px">'+(it.id_card_path?'<div class="msg ok">صورة البطاقة محفوظة. التقط صورة جديدة إن أردت تغييرها.</div>':'')+'</div>'
         + '<div style="margin-top:12px"><button onclick="saveIntake()"><i class="ti ti-device-floppy"></i> حفظ ومتابعة</button></div>'
         + '<div id="intakeMsg"></div>';
     } else if(step===2){
@@ -266,9 +272,35 @@ function renderOnboarding(d){
   renderPledge((step===0 || step===2 || step===3) ? d.pledge : null);
 }
 
+let CARD_JPG = null;
+// يقتطع منتصف الصورة بنسبة البطاقة (1.586) ويحوّلها إلى JPEG
+function onCardFile(input){
+  const f = input.files && input.files[0];
+  if(!f) return;
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => {
+    const nw = img.naturalWidth, nh = img.naturalHeight, R = 1.586;
+    let cw = nw*0.92, ch = cw/R;
+    if(ch > nh*0.92){ ch = nh*0.92; cw = ch*R; }
+    const sx = (nw-cw)/2, sy = (nh-ch)/2;
+    const c = document.createElement('canvas');
+    const outW = Math.min(1000, Math.round(cw));
+    c.width = outW; c.height = Math.round(outW/R);
+    c.getContext('2d').drawImage(img, sx, sy, cw, ch, 0, 0, c.width, c.height);
+    CARD_JPG = c.toDataURL('image/jpeg', 0.85);
+    $('cardPreview').innerHTML = '<div class="muted">معاينة البطاقة بعد الاقتطاع:</div><img src="'+CARD_JPG+'" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:6px">';
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = () => { msg($('intakeMsg'), 'تعذّر فتح الصورة. جرّب صورة أخرى.', false); };
+  img.src = url;
+}
+
 async function saveIntake(){
   const v = id => $(id).value.trim();
-  const r = await api('save_intake', { full_name:v('inName'), id_number:v('inId'), phone:v('inPhone'), birth_date:v('inBirth'), address:v('inAddr') });
+  const body = { full_name:v('inName'), id_number:v('inId'), phone:v('inPhone'), birth_date:v('inBirth'), address:v('inAddr') };
+  if(CARD_JPG) body.card_image_base64 = CARD_JPG;
+  const r = await api('save_intake', body);
   if(r.status!==200){ msg($('intakeMsg'), errText(r.body.error), false); return; }
   render(r.body);
 }

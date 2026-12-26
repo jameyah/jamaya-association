@@ -276,7 +276,7 @@ async function loadCurrent(){
   ]);
   S.guarantees = gRes.data || [];
   { const plRes = await sb.from('member_pledges').select('member_id,accepted_at').eq('association_id',id); S.pledges={}; (plRes.data||[]).forEach(x=>{ S.pledges[x.member_id]=x; }); }
-  { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,updated_at').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
+  { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,address,updated_at,id_card_path').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
   { const wRes = await sb.from('member_wills').select('id,member_id,content_hash,signed_at,signed_in_person,status,member_signed_at').eq('association_id',id).order('signed_at',{ascending:false}); S.wills = wRes.data || []; }
   { const aRes = await sb.from('access_accounts').select('id,member_id,guarantee_id,role,must_change,last_login_at').eq('association_id',id); S.access = aRes.data || []; }
   { const poRes = await sb.from('member_payouts').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at'); S.payouts = poRes.data || []; }
@@ -857,7 +857,7 @@ function joinCell(m){
   const sw=(S.wills||[]).find(w=>w.member_id===m.id && w.status==='signed');
   const row=(ok,t)=>`<div style="white-space:nowrap">${ok?'<span style="color:#14532d">✔</span>':'<span class="muted">○</span>'} ${t}</div>`;
   const det = it ? `<details style="margin-top:4px"><summary style="cursor:pointer">بيانات التسجيل</summary>
-      <div style="font-size:13px;line-height:1.8">الاسم: ${esc(it.full_name)}<br>الرقم المدني: ${esc(it.id_number)}<br>الهاتف: ${esc(it.phone)}<br>تاريخ الميلاد: ${esc(it.birth_date||'—')}<br>العنوان: ${esc(it.address||'—')}</div></details>` : '';
+      <div style="font-size:13px;line-height:1.8">الاسم: ${esc(it.full_name)}<br>الرقم المدني: ${esc(it.id_number)}<br>الهاتف: ${esc(it.phone)}<br>تاريخ الميلاد: ${esc(it.birth_date||'—')}<br>العنوان: ${esc(it.address||'—')}</div>${it.id_card_path?`<button class="sec" style="margin-top:4px" onclick="viewDoc('${it.id_card_path}')"><i class="ti ti-id"></i> صورة البطاقة</button>`:''}</details>` : '';
   return det + row(!!it, it?'تسجيل: '+dateOf(it.updated_at):'تسجيل')
     + row(!!pl, pl?'تعهد: '+dateOf(pl.accepted_at):'تعهد')
     + row(!!sw, sw?'وصية: '+dateOf(sw.member_signed_at||sw.signed_at):'وصية');
