@@ -301,7 +301,7 @@ async function loadCurrent(){
   ]);
   S.guarantees = gRes.data || [];
   { const plRes = await sb.from('member_pledges').select('member_id,accepted_at').eq('association_id',id); S.pledges={}; (plRes.data||[]).forEach(x=>{ S.pledges[x.member_id]=x; }); }
-  { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,address,updated_at,id_card_path,selfie_path,signature_path,id_expiry').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
+  { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,address,updated_at,id_card_path,selfie_path,signature_path,id_expiry,will_clause5').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
   { const wRes = await sb.from('member_wills').select('id,member_id,content_hash,signed_at,signed_in_person,status,member_signed_at').eq('association_id',id).order('signed_at',{ascending:false}); S.wills = wRes.data || []; }
   { const aRes = await sb.from('access_accounts').select('id,member_id,guarantee_id,role,must_change,last_login_at').eq('association_id',id); S.access = aRes.data || []; }
   { const poRes = await sb.from('member_payouts').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at'); S.payouts = poRes.data || []; }
@@ -577,9 +577,9 @@ async function saveClause5(memId){
   const t=document.getElementById('cl5_'+memId); if(!t) return;
   const text=t.value.trim();
   if(DEMO){ say('وضع العرض: لم يُحفظ.', true); return; }
-  const {data,error}=await sb.from('member_profiles').update({will_clause5:text}).eq('member_id',memId).select('member_id');
+  const {data,error}=await sb.from('member_intake').update({will_clause5:text}).eq('member_id',memId).select('member_id');
   if(error){ say('لم يُحفظ: '+error.message, false); return; }
-  if(!data || !data.length){ say('احفظ الهوية والتوقيع لهذا العضو أولا، ثم احفظ البند.', false); return; }
+  if(!data || !data.length){ say('العضو لم يكمل تسجيل بياناته بعد، فلا يُحفظ البند.', false); return; }
   say('تم حفظ البند الخامس.', true);
   await loadCurrent(); renderMembers();
 }
@@ -691,7 +691,7 @@ async function updateGuarantor(gid){
   await loadCurrent(); renderMembers();
 }
 function willDraft(mem){
-  const prof=S.profiles[mem.id]||{};
+  const prof=S.intake[mem.id]||{};
   const it=(S.intake||{})[mem.id]||{};
   const fullName=it.full_name||mem.name;
   const idNo=it.id_number||prof.id_number||'(يُستكمل)';
@@ -727,7 +727,7 @@ async function sha256Hex(text){
 }
 function willHtml(){
   const mem=S.members.find(x=>x.id===STATEMENT_MEMBER)||S.members[0]; if(!mem) return '';
-  const prof=S.profiles[mem.id]||{};
+  const prof=S.intake[mem.id]||{};
   const list=(S.wills||[]).filter(w=>w.member_id===mem.id).map(w=>`<tr><td>${String(w.signed_at||'').slice(0,16).replace('T',' ')}</td><td>${w.status==='draft'?'مسودة بانتظار العضو':(w.signed_in_person?'وُقّعت أمام المسؤول':'عبر بوابة العضو')}</td><td>${w.member_signed_at?String(w.member_signed_at).slice(0,16).replace('T',' '):'—'}</td><td><code dir="ltr">${String(w.content_hash).slice(0,16)}…</code></td><td><button class="sec" onclick="showWill('${w.id}')"><i class="ti ti-eye"></i> عرض والتحقق</button></td></tr>`).join('');
   return `<div class="card">
     <h3 style="margin:0 0 8px"><i class="ti ti-scroll"></i> الوصية الإلكترونية</h3>
@@ -749,13 +749,13 @@ function willHtml(){
 }
 async function signWill(memberId){
   const mem=S.members.find(x=>x.id===memberId); if(!mem) return;
-  const prof=S.profiles[memberId]||{};
+  const prof=S.intake[memberId]||{};
   if(!document.getElementById('wSigned').checked){ say('ضع علامة التأكيد بعد أن يوقعها العضو أمام المسؤول.', false); return; }
-  if(!prof.signature_path || !prof.id_photo_path || !prof.selfie_path || !prof.id_number){ say('أكمل الهوية والتوقيع ورقم البطاقة قبل توقيع الوصية.', false); return; }
+  if(!prof.signature_path || !prof.id_card_path || !prof.selfie_path || !prof.id_number){ say('أكمل تسجيل العضو (البطاقة والصورة والتوقيع ورقم البطاقة) قبل توقيع الوصية.', false); return; }
   const content=willDraft(mem);
   const hash=await sha256Hex(content);
   if(DEMO){ say('وضع العرض: لم يُحفظ.', true); return; }
-  const {error}=await sb.from('member_wills').insert({association_id:S.cur.id, member_id:memberId, content, content_hash:hash, signature_path:prof.signature_path, selfie_path:prof.selfie_path, id_photo_path:prof.id_photo_path, signed_in_person:true});
+  const {error}=await sb.from('member_wills').insert({association_id:S.cur.id, member_id:memberId, content, content_hash:hash, signature_path:prof.signature_path, selfie_path:prof.selfie_path, id_photo_path:prof.id_card_path, signed_in_person:true});
   if(error){ say('لم تُحفظ الوصية: '+error.message, false); return; }
   say('تم توقيع الوصية وحفظها.', true);
   await loadCurrent(); renderMembers();
@@ -832,76 +832,13 @@ function statementHtml(){
   </div>`;
 }
 
-function identityHtml(){
-  return `<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-id"></i> الهوية والتوقيع</h3>
-    <div class="muted">تُحفظ الملفات بشكل خاص، ولا يراها إلا المسؤول. للاعتماد القانوني للتوقيع والوصية، استشر مختصا معتمدا.</div>
-    <div class="row" style="margin-top:8px">
-      <div><label>العضو</label><select id="idMember" style="min-width:180px">${S.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
-      <div><label>صورة شخصية (سيلفي)</label><input id="idSelfie" type="file" accept="image/*" capture="user"></div>
-      <div><label>صورة البطاقة</label><input id="idCard" type="file" accept="image/*,application/pdf"></div>
-      <div><label>تاريخ انتهاء البطاقة</label><input id="idExpiry" type="date"></div>
-      <div><label>رقم البطاقة الشخصية</label><input id="idNumber" dir="ltr" style="width:170px"></div>
-    </div>
-    <div style="margin-top:8px"><label>التوقيع (ارسم بالفأرة أو الشاشة)</label><br>
-      <canvas id="sigPad" width="420" height="140" style="border:1px solid #c9d3cd;border-radius:8px;background:#fff;touch-action:none;max-width:100%"></canvas>
-      <div class="row" style="margin-top:6px"><button class="sec" onclick="clearSig()"><i class="ti ti-eraser"></i> مسح التوقيع</button></div>
-    </div>
-    <div class="row" style="margin-top:8px"><button onclick="saveIdentity()"><i class="ti ti-device-floppy"></i> حفظ الهوية والتوقيع</button></div>
-  </div>`;
-}
-function initSigPad(){
-  const c=document.getElementById('sigPad'); if(!c||c.dataset.ready) return;
-  c.dataset.ready='1';
-  const g=c.getContext('2d'); if(!g) return; g.lineWidth=2.2; g.lineCap='round'; g.strokeStyle='#1d2b25';
-  let down=false, drew=false;
-  const pos=e=>{ const r=c.getBoundingClientRect(); const p=e.touches?e.touches[0]:e; return [(p.clientX-r.left)*c.width/r.width,(p.clientY-r.top)*c.height/r.height]; };
-  const start=e=>{ down=true; const [x,y]=pos(e); g.beginPath(); g.moveTo(x,y); e.preventDefault(); };
-  const move=e=>{ if(!down) return; const [x,y]=pos(e); g.lineTo(x,y); g.stroke(); drew=true; e.preventDefault(); };
-  const end=()=>{ down=false; c.dataset.drew=drew?'1':''; };
-  c.addEventListener('mousedown',start); c.addEventListener('mousemove',move); window.addEventListener('mouseup',end);
-  c.addEventListener('touchstart',start,{passive:false}); c.addEventListener('touchmove',move,{passive:false}); c.addEventListener('touchend',end);
-}
-function clearSig(){ const c=document.getElementById('sigPad'); const g=c.getContext('2d'); if(g) g.clearRect(0,0,c.width,c.height); c.dataset.drew=''; }
-async function uploadMemberDoc(memberId, kind, file, ext){
-  const path=`${S.cur.id}/${memberId}/${kind}-${Date.now()}.${ext}`;
-  const up=await sb.storage.from('member-docs').upload(path, file, {contentType:file.type||('image/'+ext), upsert:false});
-  if(up.error) throw new Error(up.error.message);
-  return path;
-}
-async function saveIdentity(){
-  const memberId=document.getElementById('idMember').value;
-  const m=S.members.find(x=>x.id===memberId); if(!m) return;
-  const selfie=document.getElementById('idSelfie').files[0];
-  const card=document.getElementById('idCard').files[0];
-  const expiry=document.getElementById('idExpiry').value||null;
-  const c=document.getElementById('sigPad');
-  const hasSig=c.dataset.drew==='1';
-  const idNo=document.getElementById('idNumber').value.trim();
-  if(!selfie && !card && !expiry && !hasSig && !idNo){ say('لا يوجد شيء للحفظ.', false); return; }
-  if(DEMO){ say('وضع العرض: لم يُحفظ.', true); return; }
-  try{
-    const prev=S.profiles[memberId]||{};
-    let selfiePath=prev.selfie_path||null, cardPath=prev.id_photo_path||null, sigPath=prev.signature_path||null;
-    if(selfie) selfiePath=await uploadMemberDoc(memberId,'selfie',selfie,(selfie.name.split('.').pop()||'jpg').replace(/[^a-z0-9]/gi,''));
-    if(card) cardPath=await uploadMemberDoc(memberId,'idcard',card,(card.name.split('.').pop()||'jpg').replace(/[^a-z0-9]/gi,''));
-    if(hasSig){ const blob=await new Promise(r=>c.toBlob(r,'image/png')); sigPath=await uploadMemberDoc(memberId,'signature',new File([blob],'signature.png',{type:'image/png'}),'png'); }
-    const row={member_id:memberId, association_id:S.cur.id, full_name:m.name, phone:m.phone||'', bank_account:prev.bank_account||'',
-      selfie_path:selfiePath||'', id_photo_path:cardPath||'', signature_path:sigPath, id_expiry:expiry||prev.id_expiry||null, id_number:idNo||prev.id_number||null,
-      signature_method:'مرسوم أمام المسؤول', agreement_version:'owner-v1', agreed_at:prev.agreed_at||new Date().toISOString()};
-    const {error}=await sb.from('member_profiles').upsert(row,{onConflict:'member_id'});
-    if(error){ say('لم يُحفظ: '+error.message, false); return; }
-    say('تم حفظ الهوية والتوقيع.', true);
-    await loadCurrent(); renderMembers();
-  }catch(e){ say('لم يُحفظ: '+e.message, false); }
-}
-
 function guaranteesHtml(){
   const M=curM();
   const rows=(S.guarantees||[]).map(g=>`<tr><td class="c2">${esc(memberName(g.member_id))}</td><td>${esc(g.guarantor_name)}</td><td>${esc(g.guarantor_phone||'—')}</td><td>${esc(g.guarantor_id_number||'—')}</td>
     <td>${g.from_month} إلى ${g.to_month||M}</td>
     <td>${g.member_signed?'✔':'—'}</td><td>${g.guarantor_signed?'✔':'—'}</td>
     <td>${g.pledge_path?`<button class="sec" onclick="viewDoc('${g.pledge_path}')"><i class="ti ti-file"></i> التعهد</button>`:'—'}</td><td>${fmt(memberDebtLeft(g.member_id))}</td><td><button class="sec" onclick="updateGuarantor('${g.id}')"><i class="ti ti-pencil"></i> تعديل</button></td></tr>`).join('');
-  return identityHtml() + `<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-file-signature"></i> الضمان والتعهد</h3>
+  return `<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-file-signature"></i> الضمان والتعهد</h3>
     <div class="muted">كل عضو يقدم ضامنا، ويوقّع التعهد هو والضامن. يبقى التعهد ساريا حتى تنتهي الجمعية، أو للشهور المحددة هنا.</div>
     <div class="row" style="margin-top:8px">
       <div><label>العضو</label><select id="gMember" style="min-width:180px">${S.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
@@ -980,7 +917,6 @@ function renderMembers(){
   h+=statementHtml()+willHtml()+accessHtml();
   h+=guaranteesHtml();
   box.innerHTML=h;
-  initSigPad();
 }
 
 // ---------- الصفحة 3: الاشتراكات والاستلامات ----------
