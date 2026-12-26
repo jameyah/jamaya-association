@@ -301,7 +301,7 @@ async function loadCurrent(){
   ]);
   S.guarantees = gRes.data || [];
   { const plRes = await sb.from('member_pledges').select('member_id,accepted_at').eq('association_id',id); S.pledges={}; (plRes.data||[]).forEach(x=>{ S.pledges[x.member_id]=x; }); }
-  { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,address,updated_at,id_card_path,selfie_path,signature_path,id_expiry,will_clause5').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
+  { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,address,updated_at,id_card_path,selfie_path,signature_path,id_expiry,will_clause5,owner_entered,member_confirmed_at').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
   { const wRes = await sb.from('member_wills').select('id,member_id,content_hash,signed_at,signed_in_person,status,member_signed_at').eq('association_id',id).order('signed_at',{ascending:false}); S.wills = wRes.data || []; }
   { const aRes = await sb.from('access_accounts').select('id,member_id,guarantee_id,role,must_change,last_login_at').eq('association_id',id); S.access = aRes.data || []; }
   { const poRes = await sb.from('member_payouts').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at'); S.payouts = poRes.data || []; }
@@ -930,26 +930,90 @@ function joinCell(m){
   const row=(ok,t)=>`<div style="white-space:nowrap">${ok?'<span style="color:#14532d">✔</span>':'<span class="muted">○</span>'} ${t}</div>`;
   const det = it ? `<details style="margin-top:4px"><summary style="cursor:pointer">بيانات التسجيل</summary>
       <div style="font-size:13px;line-height:1.8">الاسم: ${esc(it.full_name)}<br>الرقم المدني: ${esc(it.id_number)}<br>الهاتف: ${esc(it.phone)}<br>تاريخ الميلاد: ${esc(it.birth_date||'—')}<br>تاريخ انتهاء البطاقة: ${esc(it.id_expiry||'—')}<br>العنوان: ${esc(it.address||'—')}</div>${it.id_card_path?`<button class="sec" style="margin-top:4px" onclick="viewDoc('${it.id_card_path}')"><i class="ti ti-id"></i> صورة البطاقة</button> `:''}${it.selfie_path?`<button class="sec" style="margin-top:4px" onclick="viewDoc('${it.selfie_path}')"><i class="ti ti-user"></i> الصورة الشخصية</button> `:''}${it.signature_path?`<button class="sec" style="margin-top:4px" onclick="viewDoc('${it.signature_path}')"><i class="ti ti-signature"></i> التوقيع</button>`:''}</details>` : '';
-  return det + row(!!it, it?'تسجيل: '+dateOf(it.updated_at):'تسجيل')
+  const waiting = it && it.owner_entered && !it.member_confirmed_at;
+  return det + (waiting ? '<div style="white-space:nowrap;color:#92400e">⏳ بانتظار تأكيد العضو</div>' : '') + row(!!it && !waiting, it&&!waiting?'تسجيل: '+dateOf(it.updated_at):'تسجيل')
     + row(!!pl, pl?'تعهد: '+dateOf(pl.accepted_at):'تعهد')
     + row(!!sw, sw?'وصية: '+dateOf(sw.member_signed_at||sw.signed_at):'وصية');
 }
+// ---------- إدخال بيانات الأعضاء يدويا ----------
+// المسؤول يدخل البيانات، ثم يراجعها العضو من البوابة ويؤكدها ويكمل الصورة والتوقيع والبطاقة
+let MF=null; // {mode:'add'|'edit', id, ...}
+function openMemberForm(mode, id){
+  const m = mode==='edit' ? S.members.find(x=>x.id===id) : null;
+  const it = m ? ((S.intake||{})[m.id]||{}) : {};
+  MF = { mode, id: m?m.id:null, name: m?m.name:'', phone: m?(m.phone||''):'', subscription: m?(m.subscription||0):'',
+         full_name: it.full_name||(m?m.name:''), id_number: it.id_number||'', birth_date: it.birth_date||'', address: it.address||'', id_expiry: it.id_expiry||'' };
+  renderMembers();
+  const box=document.getElementById('memberFormBox'); if(box) box.scrollIntoView({behavior:'smooth', block:'start'});
+}
+function closeMemberForm(){ MF=null; renderMembers(); }
+function memberFormHtml(){
+  const v=k=>esc(MF[k]||'');
+  const isAdd=MF.mode==='add';
+  return `<div class="card" id="memberFormBox"><h3 style="margin:0 0 10px">${isAdd?'إضافة عضو جديد':'تعديل بيانات العضو'}</h3>
+    <div class="muted">بعد الحفظ يراجع العضو هذه البيانات من بوابته، ويكمل الصورة الشخصية والتوقيع والبطاقة، ثم يؤكدها.</div>
+    <div class="grid" style="margin-top:10px">
+      <div><label>اسم العضو</label><input id="mfName" value="${v('name')}" style="width:100%"></div>
+      <div><label>رقم الهاتف</label><input id="mfPhone" inputmode="numeric" value="${v('phone')}" style="width:100%"></div>
+      ${isAdd?`<div><label>الاشتراك الشهري (ريال)</label><input id="mfSub" type="number" min="0" value="${v('subscription')}" style="width:100%"></div>`:''}
+      <div><label>الاسم الرباعي</label><input id="mfFull" value="${v('full_name')}" style="width:100%"></div>
+      <div><label>الرقم المدني</label><input id="mfId" inputmode="numeric" value="${v('id_number')}" style="width:100%"></div>
+      <div><label>تاريخ الميلاد</label><input id="mfBirth" type="date" value="${v('birth_date')}" style="width:100%"></div>
+      <div><label>العنوان (اختياري)</label><input id="mfAddr" value="${v('address')}" style="width:100%"></div>
+      <div><label>تاريخ انتهاء البطاقة (اختياري)</label><input id="mfExpiry" type="date" value="${v('id_expiry')}" style="width:100%"></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button onclick="saveMemberForm()"><i class="ti ti-device-floppy"></i> حفظ</button><button class="sec" onclick="closeMemberForm()">إلغاء</button></div>
+  </div>`;
+}
+async function saveMemberForm(){
+  if(!MF) return;
+  const g=id=>String(document.getElementById(id)?.value||'').trim();
+  const name=g('mfName'), phone=g('mfPhone'), full=g('mfFull'), idn=g('mfId'), birth=g('mfBirth'), addr=g('mfAddr'), exp=g('mfExpiry');
+  const sub=Number(g('mfSub')||0);
+  if(name.length<3){ say('اكتب اسم العضو (3 أحرف على الأقل).', false); return; }
+  if(!/^[0-9]{7,15}$/.test(phone)){ say('رقم الهاتف غير صحيح (أرقام فقط).', false); return; }
+  if(full && full.length<3){ say('الاسم الرباعي قصير.', false); return; }
+  if(idn && !/^[0-9]{5,20}$/.test(idn)){ say('الرقم المدني غير صحيح (أرقام فقط).', false); return; }
+  if(MF.mode==='add' && !(sub>=0)){ say('اكتب الاشتراك الشهري.', false); return; }
+  if(DEMO){ say('وضع العرض: لا يُحفظ.', true); return; }
+  let memberId=MF.id;
+  if(MF.mode==='add'){
+    const {data,error}=await sb.from('members').insert({association_id:S.cur.id, name, phone, subscription:sub, status:'active'}).select('id').single();
+    if(error){ say('لم تُضَف: '+error.message, false); return; }
+    memberId=data.id;
+  } else {
+    const {error}=await sb.from('members').update({name, phone}).eq('id', memberId);
+    if(error){ say('لم تُحفظ: '+error.message, false); return; }
+  }
+  const row={member_id:memberId, association_id:S.cur.id, full_name: full||name, id_number: idn||'', phone,
+             birth_date: birth||null, address: addr||null, id_expiry: exp||null,
+             owner_entered:true, member_confirmed_at:null, updated_at:new Date().toISOString()};
+  const {error:e2}=await sb.from('member_intake').upsert(row,{onConflict:'member_id'});
+  if(e2){ say('تم حفظ العضو لكن لم تُحفظ بياناته: '+e2.message, false); }
+  if(MF.mode==='edit') await notifyMember(memberId, 'حدّث المسؤول بياناتك. راجعها من البوابة، وأكمل ما ينقص، ثم اضغط تأكيد البيانات.');
+  MF=null;
+  await loadCurrent();
+  say('تم الحفظ. العضو يراجع بياناته من البوابة ويؤكدها.', true);
+  renderMembers();
+}
+
 function renderMembers(){
   const box=document.getElementById('p-members');
   let h=`<div class="card"><div class="row muted">
     <span><i class="ti ti-users"></i> عدد الأعضاء: ${S.members.length}</span>
     <span>· مجموع الاشتراكات الشهرية: ${fmt(S.members.reduce((t,m)=>t+Number(m.subscription||0),0))} ريال</span>
   </div></div>`;
+  h+=`<div class="row" style="margin-bottom:10px"><button onclick="openMemberForm('add')"><i class="ti ti-user-plus"></i> إضافة عضو</button></div>`;
+  if(MF) h+=memberFormHtml();
   h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الهاتف</th><th>تاريخ الانضمام</th><th>آخر تعديل</th><th>الحالة</th><th>الانضمام</th><th>واتساب</th></tr></thead><tbody>';
   S.members.forEach((m,idx)=>{
-    h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${esc(m.phone||'—')}</td>
+    h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)} <button class="sec" style="padding:2px 8px;font-size:12px" onclick="openMemberForm('edit','${m.id}')"><i class="ti ti-pencil"></i> بيانات</button></td><td>${esc(m.phone||'—')}</td>
       <td>${dateOf(S.joined[m.id]||m.created_at)}</td><td>${dateOf(S.changed[m.id])}</td>
       <td><select onchange="setStatus('${m.id}',this.value)">${STATUS_OPTS.map(o=>`<option value="${o[0]}" ${(m.status||'active')===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></td>
       <td>${joinCell(m)}</td>
       <td>${waLink(m)?`<a class="sec" style="padding:4px 10px;text-decoration:none" target="_blank" rel="noopener" href="${waLink(m)}"><i class="ti ti-brand-whatsapp"></i> إرسال</a>`:'—'}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
-  h+='<div class="hint">إضافة عضو وتعديل بياناته من هنا لم تُبنَ بعد.</div>';
   h+=statementHtml()+willHtml()+accessHtml();
   h+=guaranteesHtml();
   box.innerHTML=h;

@@ -69,13 +69,15 @@ async function accountView(acc: any) {
   let pledge: any = null;
   let intake: any = null;
   if (acc.role === "member") {
-    const { data: it } = await sb.from("member_intake").select("full_name,id_number,phone,birth_date,address").eq("member_id", acc.member_id).maybeSingle();
+    const { data: it } = await sb.from("member_intake").select("full_name,id_number,phone,birth_date,address,id_expiry,owner_entered,member_confirmed_at").eq("member_id", acc.member_id).maybeSingle();
     intake = it ?? null;
     const { data: mem } = await sb.from("members").select("name").eq("id", acc.member_id).maybeSingle();
     const { data: pl } = await sb.from("member_pledges").select("accepted_at").eq("member_id", acc.member_id).eq("version", PLEDGE_VERSION).maybeSingle();
     pledge = { version: PLEDGE_VERSION, text: pledgeText(intake?.full_name || mem?.name || "", intake?.id_number || ""), accepted_at: pl?.accepted_at ?? null };
   }
-  const onboarding = { intake_done: !!intake, pledge_done: !!pledge?.accepted_at, will_done: signed.length > 0 };
+  // بيانات أدخلها المسؤول تحتاج تأكيد العضو وإكمال الناقص قبل اعتبار التسجيل منجزا
+  const intakePending = !!intake && !!intake.owner_entered && !intake.member_confirmed_at;
+  const onboarding = { intake_done: !!intake && !intakePending, intake_pending: intakePending, pledge_done: !!pledge?.accepted_at, will_done: signed.length > 0 };
   let notices: any[] = [];
   if (acc.role === "member") {
     const { data: nt } = await sb.from("member_notices").select("id,message,created_at").eq("member_id", acc.member_id).is("read_at", null).order("created_at");
@@ -176,7 +178,7 @@ Deno.serve(async (req) => {
     const row: any = {
       member_id: acc.member_id, association_id: acc.association_id, full_name, id_number, phone,
       birth_date: birth_date || null, address: address || null, id_expiry: expiry || null,
-      updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(), member_confirmed_at: new Date().toISOString(),
     };
     if (cardPath) row.id_card_path = cardPath;
     if (selfiePath) row.selfie_path = selfiePath;

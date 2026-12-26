@@ -285,8 +285,10 @@ function renderOnboarding(d){
     if(step===1){
       const it = d.intake || {};
       const nm = it.full_name || (d.snapshot && d.snapshot.name) || '';
-      box.innerHTML = '<h3 style="margin:0 0 6px">الخطوة 1 من 3: التسجيل وإدخال البيانات</h3>'
-        + '<div class="muted">أدخل بياناتك كما هي في بطاقتك الشخصية. لا تُعرض هذه البيانات لأحد غير إدارة الجمعية.</div>'
+      const pend = !!o.intake_pending;
+      box.innerHTML = '<h3 style="margin:0 0 6px">'+(pend?'راجع بياناتك وأكمل الناقص':'الخطوة 1 من 3: التسجيل وإدخال البيانات')+'</h3>'
+        + (pend ? '<div class="msg ok">أدخل إدارة الجمعية بياناتك. راجعها وصححها، وأكمل الصورة الشخصية والتوقيع والبطاقة إن كانت ناقصة، ثم اضغط "تأكيد البيانات".</div>'
+                : '<div class="muted">أدخل بياناتك كما هي في بطاقتك الشخصية. لا تُعرض هذه البيانات لأحد غير إدارة الجمعية.</div>')
         + '<div style="margin-top:10px"><label>الاسم الرباعي</label><input id="inName" value="'+esc(nm)+'" style="width:100%"></div>'
         + '<div style="margin-top:8px"><label>الرقم المدني</label><input id="inId" inputmode="numeric" value="'+esc(it.id_number||'')+'" style="width:100%"></div>'
         + '<div style="margin-top:8px"><label>رقم الهاتف</label><input id="inPhone" inputmode="numeric" value="'+esc(it.phone||'')+'" style="width:100%"></div>'
@@ -303,7 +305,7 @@ function renderOnboarding(d){
         + '<canvas id="inSig" width="600" height="200" style="width:100%;height:auto;margin-top:6px"></canvas>'
         + '<div style="margin-top:6px"><button class="sec" type="button" onclick="clearInSig()"><i class="ti ti-eraser"></i> مسح التوقيع</button>'
         + (it.signature_path?' <span class="muted">توقيعك محفوظ. ارسم توقيعا جديدا إن أردت تغييره.</span>':'')+'</div></div>'
-        + '<div style="margin-top:12px"><button onclick="saveIntake()"><i class="ti ti-device-floppy"></i> حفظ ومتابعة</button></div>'
+        + '<div style="margin-top:12px"><button onclick="saveIntake()"><i class="ti ti-device-floppy"></i> '+(pend?'تأكيد البيانات ومتابعة':'حفظ ومتابعة')+'</button></div>'
         + '<div id="intakeMsg"></div>';
     } else if(step===2){
       box.innerHTML = '<h3 style="margin:0 0 6px">الخطوة 2 من 3: إقرار وتعهد الانضمام</h3>' + checklist;
