@@ -274,6 +274,15 @@ async function loadAssocs(){
   const me=(await sb.auth.getUser()).data.user;
   S.canCreate=S.isPlatform || S.creators.some(c=>me && c.user_id===me.id);
 }
+// يفتح واتساب برسالة جاهزة للشخص الممنوح صلاحية: بريده وخطوات التسجيل ورابط التطبيق
+function waShare(phone, lines){
+  const url = location.origin + location.pathname;
+  const text = lines.join('\n') + '\n\nرابط التطبيق:\n' + url;
+  let digits = String(phone||'').replace(/\D/g,'');
+  if(digits.length===8) digits = '968' + digits;
+  const base = digits ? 'https://wa.me/' + digits : 'https://wa.me/';
+  window.open(base + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+}
 async function grantCreator(){
   const email=document.getElementById('crEmail').value.trim();
   if(!email){ say('اكتب بريد الشخص الذي تمنحه الصلاحية.', false); return; }
@@ -284,11 +293,15 @@ async function grantCreator(){
     const txt = /not allowed/i.test(m) ? 'هذا الإجراء للمالك فقط.' : m;
     say('لم تُمنح الصلاحية: '+txt, false); return;
   }
+  const phone=document.getElementById('crPhone')?.value||'';
+  const lines=['مرحبا،','تمت إضافتك في تطبيق إدارة الجمعيات كمن يستطيع تكوين جمعية يديرها بنفسه.','بريدك المسجّل: '+email,'للدخول أو إنشاء حسابك: افتح الرابط، واختر "إنشاء حساب" إن لم يكن لديك حساب، واكتب بريدك وكلمة سر تختارها.'];
   if(data==='pending'){
     say('تم تسجيل المنح. تُفعَّل الصلاحية تلقائيا عندما يسجّل هذا البريد حسابه في التطبيق.', true);
-    document.getElementById('crEmail').value=''; return;
+  } else {
+    say('تم منح الصلاحية. يستطيع الآن تكوين جمعية وإدارتها.', true);
   }
-  say('تم منح الصلاحية. يستطيع الآن تكوين جمعية وإدارتها.', true);
+  waShare(phone, lines);
+  document.getElementById('crPhone') && (document.getElementById('crPhone').value='');
   document.getElementById('crEmail').value='';
   await loadAssocs(); renderAssocs();
 }
@@ -477,6 +490,7 @@ function renderAssocs(){
     <h3 style="margin:0 0 8px"><i class="ti ti-user-star"></i> من يستطيع تكوين جمعيات</h3>
     <div class="muted">امنح الصلاحية لشخص له حساب في التطبيق. يكوّن جمعيات يديرها بنفسه، ولا يرى جمعيات غيره.</div>
     <div class="row" style="margin-top:8px"><div><label>بريد الشخص</label><input id="crEmail" dir="ltr" style="width:260px"></div>
+      <div><label>واتساب الشخص (اختياري)</label><input id="crPhone" inputmode="numeric" dir="ltr" placeholder="9xxxxxxx" style="width:160px"></div>
       <button onclick="grantCreator()"><i class="ti ti-user-plus"></i> منح الصلاحية</button></div>
     <div style="margin-top:10px">${(S.creators||[]).length ? S.creators.map(c=>`<div class="row" style="justify-content:space-between;border-top:1px solid #eee;padding:6px 0"><span dir="ltr">${esc(c.email)}</span><button class="warn" onclick="revokeCreator('${c.user_id}','${esc(c.email)}')"><i class="ti ti-user-minus"></i> سحب الصلاحية</button></div>`).join('') : '<div class="muted">لم تُمنح الصلاحية لأحد بعد.</div>'}</div>
   </div>`;
@@ -493,7 +507,7 @@ function renderAssocs(){
       <div class="muted">بداية الجمعية: ${esc(a.start_month||'—')}</div>
       <div class="row" style="margin-top:6px"><button onclick="openAssoc('${a.id}')"><i class="ti ti-folder-open"></i> فتح</button></div>
       ${S.isPlatform ? `<div style="margin-top:8px"><b>مسؤولو الجمعية</b>${managersHtml(a)}</div>
-      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="بريد المسؤول (إن لم يسجّل بعد تُفعَّل عند تسجيله)" style="width:280px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> إضافة مسؤول</button></div>` : ''}
+      <div class="row" style="margin-top:8px"><input id="admUid_${a.id}" dir="ltr" placeholder="بريد المسؤول (إن لم يسجّل بعد تُفعَّل عند تسجيله)" style="width:260px"><input id="admPhone_${a.id}" inputmode="numeric" dir="ltr" placeholder="واتساب (اختياري)" style="width:140px"><button class="sec" onclick="addAdmin('${a.id}')"><i class="ti ti-user-plus"></i> إضافة مسؤول</button></div>` : ''}
       ${S.isPlatform ? `      <details style="margin-top:10px;border:1px solid #e8b4b4;border-radius:10px;padding:10px;background:#fff6f6">
         <summary style="cursor:pointer;color:#a12626;font-weight:bold"><i class="ti ti-alert-triangle"></i> حذف هذه الجمعية نهائيا</summary>
         <div style="color:#a12626;margin-top:8px;font-weight:bold">تحذير صارم: الحذف نهائي ولا يمكن التراجع عنه.</div>
@@ -541,7 +555,11 @@ async function addAdmin(assocId){
   if(!email){ say('اكتب بريد المسؤول الجديد.', false); return; }
   const {data,error}=await sb.rpc('set_association_manager', {p_assoc:assocId, p_email:email});
   if(error){ say('لم يُضف المسؤول: '+error.message, false); return; }
+  const aname=(S.assocs.find(x=>x.id===assocId)||{}).name||'';
   say(data==='pending' ? 'تم تسجيل المسؤول. تُفعَّل صلاحيته تلقائيا عندما يسجّل بريده في التطبيق.' : 'تمت إضافة المسؤول.', true);
+  const phEl=document.getElementById('admPhone_'+assocId);
+  waShare(phEl?phEl.value:'', ['مرحبا،','تمت إضافتك مسؤولا عن جمعية "'+aname+'" في تطبيق إدارة الجمعيات.','بريدك المسجّل: '+email,'للدخول: افتح الرابط، واختر "إنشاء حساب" إن لم يكن لديك حساب، واكتب بريدك وكلمة سر تختارها.']);
+  if(phEl) phEl.value='';
   document.getElementById('admUid_'+assocId).value='';
   await loadAssocs(); renderAssocs();
 }
