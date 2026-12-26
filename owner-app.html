@@ -1062,6 +1062,18 @@ function renderCollect(){
       </div>
     </div>
     <div class="card">
+      <h3 style="margin:0 0 8px"><i class="ti ti-history"></i> إدخال دفعة سابقة (بدون إيصال)</h3>
+      <div class="muted">لجمعية بدأت من أشهر سابقة. الدفعة تُسجل مؤكدة مباشرة، ولا يُطلب لها إيصال.</div>
+      <div class="row" style="margin-top:8px">
+        <div><label>العضو</label><select id="pvMember" style="min-width:200px">${S.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+        <div><label>شهر الاستحقاق</label><input id="pvMonth" type="number" min="1" max="${curM()}" style="width:90px"></div>
+        <div><label>المبلغ (ريال)</label><input id="pvAmount" type="number" min="0" step="0.001" style="width:120px"></div>
+        <div><label>تاريخ الدفع</label><input id="pvDate" type="date" value="${new Date().toISOString().slice(0,10)}" style="width:150px"></div>
+        <div><label>ملاحظة (اختياري)</label><input id="pvNote" type="text" maxlength="200" style="width:200px"></div>
+        <button onclick="savePastPayment()"><i class="ti ti-device-floppy"></i> حفظ الدفعة</button>
+      </div>
+    </div>
+    <div class="card">
       <h3 style="margin:0 0 8px"><i class="ti ti-receipt"></i> الدفعات (بانتظار التأكيد أولا)</h3>
       <div class="muted">بعد التأكيد يُسجل القسط في الجدول تلقائيا. عدد بانتظار التأكيد: ${pend.length}</div>
       <div style="margin-top:8px">${pendHtml}</div>
@@ -1204,6 +1216,31 @@ async function uploadReceipt(){
   const {error}=await sb.from('payments').insert({association_id:S.cur.id, member_id:memberId, month_index:month, kind:'subscription', status:'pending', amount:finalAmount, receipt_path:path, ocr_amount:rd.amount, ocr_text:(rd.ref?'المرجع: '+rd.ref+'\n':'')+String(rd.text||'').slice(0,1500), submitted_at: rd.date || new Date().toISOString()});
   if(error){ say('رُفع الملف لكن لم تُسجل الدفعة: '+error.message, false); return; }
   say(mismatch ? 'تم الرفع، لكن المبلغ المكتوب يختلف عن المقروء ('+fmt(rd.amount)+'). راجعه قبل التأكيد.' : 'تم الرفع. الدفعة بانتظار تأكيدك.', !mismatch);
+  await loadCurrent();
+  renderCollect();
+}
+
+// إدخال دفعة سابقة يدويا: تُسجل مؤكدة مباشرة بدون إيصال
+async function savePastPayment(){
+  const memberId=document.getElementById('pvMember').value;
+  const month=Number(document.getElementById('pvMonth').value);
+  const amount=Number(document.getElementById('pvAmount').value);
+  const date=document.getElementById('pvDate').value;
+  const note=document.getElementById('pvNote').value.trim();
+  if(!memberId){ say('اختر العضو.', false); return; }
+  if(!(month>=1 && month<=curM())){ say('شهر الاستحقاق يجب أن يكون بين 1 و'+curM()+'.', false); return; }
+  if(!(amount>0)){ say('أدخل المبلغ.', false); return; }
+  if(!date){ say('اختر تاريخ الدفع.', false); return; }
+  if(DEMO){ S.payments.push({id:'demo-'+Date.now(), member_id:memberId, month_index:month, kind:'subscription', status:'confirmed', amount, receipt_path:null, submitted_at:date+'T00:00:00+04:00'}); say('وضع العرض: لم يُحفظ شيء.', true); return renderCollect(); }
+  const now=new Date().toISOString();
+  const {error}=await sb.from('payments').insert({
+    association_id:S.cur.id, member_id:memberId, month_index:month, kind:'subscription',
+    status:'confirmed', amount, receipt_path:null,
+    submitted_at:date+'T00:00:00+04:00', decided_at:now,
+    admin_note: note || 'دفعة سابقة أُدخلت يدويا'
+  });
+  if(error){ say('لم تُحفظ الدفعة: '+error.message, false); return; }
+  say('تم حفظ الدفعة السابقة كمؤكدة.', true);
   await loadCurrent();
   renderCollect();
 }
