@@ -647,18 +647,27 @@ function accessBoxHtml(){
     <button class="sec" onclick="LAST_ACCESS=null;renderMembers()"><i class="ti ti-x"></i> إخفاء</button></div>`;
 }
 function memberSnapshotData(mem){
-  const plan=curPlan(); const M=curM(); const rows=[];
-  let due=0, paid=0, sched=0;
+  const plan=curPlan(); const M=curM(); const rows=[]; const start=S.cur.start_month||'2022-10-01';
+  let due=0, paid=0, sched=0, prevDue=null;
   for(let i=1;i<=M;i++){
     const d=subAt(mem,i,S.changes||[]);
     const pay=S.payments.filter(p=>p.member_id===mem.id && p.kind==='subscription' && p.status==='confirmed' && p.month_index===i).reduce((t,p)=>t+Number(p.amount||0),0);
     const rc=(plan.cell[i]&&plan.cell[i][mem.id])||0;
     due+=d; paid+=pay; sched+=rc;
-    rows.push({month:i, date:monthLabel(S.cur.start_month||'2022-10-01', i-1), due:d, paid:pay, scheduled:rc});
+    rows.push({month:i, date:monthLabel(start, i-1), due:d, paid:pay, scheduled:rc, changed: prevDue!==null && prevDue!==d});
+    prevDue=d;
   }
+  // الاستلامات: كل شهر يستلم فيه العضو مبلغا
+  const receipts=[];
+  for(let i=1;i<=M;i++){
+    const rc=(plan.cell[i]&&plan.cell[i][mem.id])||0;
+    if(rc>0) receipts.push({month:i, date:monthLabel(start, i-1), amount:rc});
+  }
+  // تغييرات الاشتراك
+  const changes=(S.changes||[]).filter(c=>c.member_id===mem.id).map(c=>({month:Number(c.from_month), date:monthLabel(start, Number(c.from_month)-1), amount:Number(c.amount||0), note:c.note||'', on:String(c.approved_at||'').slice(0,10)}));
   const payouts=(S.payouts||[]).filter(x=>x.member_id===mem.id).map(x=>({date:String(x.paid_at||'').slice(0,10), amount:Number(x.amount||0), note:x.note||''}));
   const paidOut=payouts.reduce((t,x)=>t+x.amount,0);
-  return {name:mem.name, rows, payouts,
+  return {name:mem.name, start, rows, receipts, changes, payouts,
     guarantors:(S.guarantees||[]).filter(g=>g.member_id===mem.id).map(g=>({name:g.guarantor_name})),
     totals:{due, paid, scheduled:sched, payouts:paidOut, remaining:Math.max(0,sched-paidOut), debt:memberDebtLeft(mem.id)}};
 }

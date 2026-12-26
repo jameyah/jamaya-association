@@ -123,6 +123,23 @@
     </div>
 
     <div class="card">
+      <h2>استلامك</h2>
+      <div id="mNext" style="font-size:16px;margin-bottom:10px"></div>
+      <div class="sheet"><table>
+        <thead><tr><th>الشهر</th><th>التاريخ</th><th>المبلغ الذي تستلمه</th></tr></thead>
+        <tbody id="mRecv"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>التغييرات على اشتراكك</h2>
+      <div class="sheet"><table>
+        <thead><tr><th>من الشهر</th><th>التاريخ</th><th>الاشتراك الجديد</th><th>ملاحظة</th></tr></thead>
+        <tbody id="mChanges"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
       <h2>أرسل إيصال الدفعة</h2>
       <div class="muted">اختر الشهر، ثم أرفق صورة الإيصال أو ملف PDF، واضغط إرسال. يراجع المسؤول الإيصال ويؤكد الدفعة.</div>
       <div style="margin-top:10px"><label for="rcMonth">الشهر</label><select id="rcMonth" style="padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;max-width:340px;width:100%"></select></div>
@@ -467,13 +484,33 @@ function renderMember(d){
     $('mStats').innerHTML = stats.map(x=>'<div class="stat">'+x[0]+'<b>'+fmt(x[1])+' ريال</b></div>').join('');
     $('mRows').innerHTML = (s.rows||[]).map(r=>'<tr><td>'+esc(r.month)+'</td><td>'+esc(r.date)+'</td><td>'+fmt(r.due)+'</td><td>'+(r.paid?fmt(r.paid):'—')+'</td><td>'+(r.scheduled?fmt(r.scheduled):'—')+'</td></tr>').join('')
       || '<tr><td colspan="5">لا توجد شهور بعد.</td></tr>';
+    renderReceipts(s);
     $('mPayouts').innerHTML = (s.payouts||[]).map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+fmt(p.amount)+'</td><td>'+esc(p.note||'—')+'</td></tr>').join('')
       || '<tr><td colspan="3">لم يُصرف لك شيء بعد.</td></tr>';
   } else {
-    $('mStats').innerHTML=''; $('mRows').innerHTML=''; $('mPayouts').innerHTML='';
+    $('mStats').innerHTML=''; $('mRows').innerHTML=''; $('mPayouts').innerHTML=''; $('mRecv').innerHTML=''; $('mChanges').innerHTML=''; $('mNext').textContent='';
   }
   renderWill(d);
   fillReceiptForm(s);
+}
+
+// رقم الشهر الحالي من تاريخ بدء الجمعية (1 = الشهر الأول)
+function currentMonthIndex(startIso){
+  const st=new Date(String(startIso||'2022-10-01')+'T00:00:00Z'); const now=new Date();
+  return (now.getUTCFullYear()-st.getUTCFullYear())*12 + (now.getUTCMonth()-st.getUTCMonth()) + 1;
+}
+function renderReceipts(s){
+  const rec=s.receipts||[];
+  const cur=currentMonthIndex(s.start);
+  const next=rec.find(x=>x.month>=cur);
+  if(!rec.length) $('mNext').textContent='لا يوجد لك استلام مجدول بعد.';
+  else if(!next) $('mNext').textContent='انتهت استلاماتك المجدولة.';
+  else if(next.month===cur) $('mNext').innerHTML='<b>استلامك هذا الشهر</b> (الشهر '+next.month+'، '+esc(next.date)+') ومبلغه <b>'+fmt(next.amount)+' ريال</b>.';
+  else $('mNext').innerHTML='استلامك القادم <b>بعد '+(next.month-cur)+' شهر</b> (الشهر '+next.month+'، '+esc(next.date)+') ومبلغه <b>'+fmt(next.amount)+' ريال</b>.';
+  $('mRecv').innerHTML = rec.map(x=>'<tr><td>'+x.month+'</td><td>'+esc(x.date)+'</td><td>'+fmt(x.amount)+' ريال</td></tr>').join('')
+    || '<tr><td colspan="3">لا توجد استلامات مجدولة لك.</td></tr>';
+  $('mChanges').innerHTML = (s.changes||[]).map(c=>'<tr><td>'+c.month+'</td><td>'+esc(c.date)+'</td><td>'+fmt(c.amount)+' ريال</td><td>'+esc(c.note||'—')+'</td></tr>').join('')
+    || '<tr><td colspan="4">لم يتغير اشتراكك.</td></tr>';
 }
 
 function fillReceiptForm(s){
