@@ -137,7 +137,7 @@ const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const sb = DEMO ? null : supabase.createClient(SB_URL, SB_KEY);
 
 // الحالة العامة
-const S = { assocs: [], cur: null, members: [], payments: [], joined: {}, changed: {}, page: 'assocs', demo: false, overrides: {} };
+const S = { assocs: [], cur: null, members: [], payments: [], joined: {}, changed: {}, page: 'assocs', demo: false, overrides: {}, shareRec: {} };
 
 const fmt = n => Math.round(Number(n||0)).toLocaleString('en-US');
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -255,7 +255,7 @@ function receiptsOf(cell, M){
 async function loadAssocs(){
   if(DEMO){ S.assocs=[DEMO_ASSOC]; S.isPlatform=true; S.canCreate=true; S.creators=[]; return; }
   const {data,error}=await sb.from('associations')
-    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at,group_invite')
+    .select('id,slug,name,months,start_month,due_day,remind_before_days,allow_unable,distribution_mode,created_at,group_invite,share_value,share_split,share_order')
     .order('created_at');
   if(error){ say('تعذر تحميل الجمعيات: '+error.message,false); return; }
   S.assocs=data||[];
@@ -291,7 +291,7 @@ async function loadCurrent(){
   if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; S.guarantees=[]; S.payouts=[]; S.wills=[]; S.pledges={}; S.intake={}; S.access=[]; S.profiles={}; return; }
   const id=S.cur.id;
   const [mRes,pRes,aRes,cRes,dRes,gRes,prRes]=await Promise.all([
-    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
+    sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status,shares').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
     sb.from('payments').select('id,member_id,month_index,kind,status,amount,receipt_path,ocr_amount,ocr_text,reason,admin_note,submitted_at,decided_at').eq('association_id',id).order('submitted_at',{ascending:false,nullsFirst:false}),
     sb.from('audit_log').select('row_id,created_at').eq('association_id',id).eq('table_name','members').order('created_at',{ascending:false}),
     sb.from('subscription_changes').select('id,member_id,from_month,amount,approved_at,note').eq('association_id',id).order('from_month'),
@@ -311,6 +311,10 @@ async function loadCurrent(){
   if(mRes.error){ say('تعذر تحميل الأعضاء: '+mRes.error.message,false); return; }
   S.members=mRes.data||[];
   S.payments=pRes.data||[];
+  if(S.cur.distribution_mode==='shares'){
+    const shRes=await sb.from('share_receipts').select('member_id,month_index,shares,amount').eq('association_id',id);
+    S.shareRec={}; (shRes.data||[]).forEach(x=>{ S.shareRec[x.member_id+'|'+x.month_index]=x; });
+  } else S.shareRec={};
   S.joined={}; S.changed={};
   S.members.forEach(m=>{ S.joined[m.id]=m.created_at; });
   (aRes.data||[]).forEach(r=>{ if(!S.changed[r.row_id]) S.changed[r.row_id]=r.created_at; });
@@ -319,7 +323,22 @@ async function loadCurrent(){
 function memberName(id){ const m=S.members.find(x=>x.id===id); return m?m.name:'(عضو محذوف)'; }
 function receiptNo(p){ return 'R-'+String(p.id).slice(0,8).toUpperCase(); }
 function curM(){ return S.cur.months||60; }
-function curPlan(){ const M=curM(); return computePyramid(S.members, M, S.changes||[]); }
+function curPlan(){
+  const M=curM();
+  if(S.cur && S.cur.distribution_mode==='shares') return sharePlan(M);
+  return computePyramid(S.members, M, S.changes||[]);
+}
+// نمط الحصص: الاستلام يُدخله المسؤول يدويا لكل عضو وشهر
+function sharePlan(M){
+  const cell={};
+  for(let m=1;m<=M;m++){ cell[m]={}; S.members.forEach(mm=>{ const r=S.shareRec[mm.id+'|'+m]; cell[m][mm.id]=r?Number(r.amount||0):0; }); }
+  return {cell, capM:{1:0}, amounts:{}, alloc:{}, debt:{}};
+}
+function shareSplit(){ return S.cur.share_split||'scattered'; }
+function shareModeName(){
+  if(S.cur.distribution_mode==='pyramid') return 'هرمي';
+  return shareSplit()==='member' ? 'حصصي' : 'سهمي';
+}
 
 // ---------- التنقل ----------
 const PAGES = {
@@ -383,7 +402,11 @@ function renderAssocs(){
       <div><label>عدد الشهور</label><input id="nA_months" type="number" min="1" max="240" style="width:90px"></div>
       <div><label>بداية الجمعية</label><input id="nA_start" type="date"></div>
       <div><label>يوم الاستحقاق (1-28)</label><input id="nA_due" type="number" min="1" max="28" value="1" style="width:90px"></div>
-      <div><label>النظام</label><select id="nA_mode"><option value="pyramid">هرمي</option></select></div>
+      <div><label>النظام</label><select id="nA_mode" onchange="document.getElementById('nA_shares').style.display=this.value==='pyramid'?'none':'flex'"><option value="pyramid">هرمي</option><option value="member">حصصي (لكل عضو مبلغه)</option><option value="scattered">سهمي (متفرقة)</option><option value="grouped">سهمي (مجتمعة)</option></select></div>
+      </div>
+      <div class="row" id="nA_shares" style="display:none;margin-top:8px">
+        <div><label>قيمة السهم (ريال)</label><input id="nA_val" type="number" min="0" step="0.001" style="width:120px"></div>
+        <div><label>ترتيب الصرف</label><select id="nA_order"><option value="manual">يدوي</option><option value="lottery">قرعة</option><option value="rotation">تناوب شهري</option></select></div>
     </div>
     <div class="row" style="margin-top:8px">
       <button onclick="createAssoc()"><i class="ti ti-device-floppy"></i> تكوين الجمعية</button>
@@ -403,7 +426,7 @@ function renderAssocs(){
       <div class="big"><i class="ti ti-building-bank"></i> ${esc(a.name)}</div>
       <div class="kpi">
         <span>${a.months} شهرا</span>
-        <span>${a.distribution_mode==='pyramid'?'هرمية':'أسهم'}</span>
+        <span>${a.distribution_mode==='pyramid'?'هرمي':(a.share_split==='member'?'حصصي':'سهمي')}</span>
         <span>الرمز: ${esc(a.slug)}</span>
       </div>
       <div class="muted">بداية الجمعية: ${esc(a.start_month||'—')}</div>
@@ -428,14 +451,25 @@ async function createAssoc(){
   const months=Number(document.getElementById('nA_months').value);
   const start=document.getElementById('nA_start').value;
   const due=Number(document.getElementById('nA_due').value);
-  const mode=document.getElementById('nA_mode').value;
+  const choice=document.getElementById('nA_mode').value;
+  const mode = choice==='pyramid' ? 'pyramid' : 'shares';
+  const split = choice==='member' ? 'member' : (choice==='grouped' ? 'grouped' : (choice==='scattered' ? 'scattered' : null));
+  const shareVal = Number(document.getElementById('nA_val').value||0);
+  const shareOrder = document.getElementById('nA_order').value;
+  if(mode==='shares' && split!=='member' && !(shareVal>0)){ say('اكتب قيمة السهم.', false); return; }
   if(!name){ say('اكتب اسم الجمعية.', false); return; }
   if(!/^[a-z0-9-]{3,40}$/.test(slug)){ say('الرمز: أحرف إنجليزية صغيرة وأرقام وشرطة فقط، من 3 إلى 40.', false); return; }
   if(!(months>=1 && months<=240)){ say('عدد الشهور بين 1 و 240.', false); return; }
   if(!start){ say('حدد بداية الجمعية.', false); return; }
   if(!(due>=1 && due<=28)){ say('يوم الاستحقاق بين 1 و 28.', false); return; }
-  const {error}=await sb.rpc('create_association', {p_name:name, p_slug:slug, p_months:months, p_start:start, p_due:due, p_mode:mode});
+  const {data:newId,error}=await sb.rpc('create_association', {p_name:name, p_slug:slug, p_months:months, p_start:start, p_due:due, p_mode:mode});
   if(error){ say('لم تُكوَّن الجمعية: '+error.message, false); return; }
+  if(mode==='shares'){
+    const patch={share_split:split, share_order:shareOrder};
+    if(split!=='member') patch.share_value=shareVal;
+    const {error:e2}=await sb.from('associations').update(patch).eq('id',newId);
+    if(e2){ say('كُوّنت الجمعية لكن لم تُحفظ إعدادات الحصص: '+e2.message, false); return; }
+  }
   say('تم تكوين الجمعية، وأنت مسؤولها.', true);
   await loadAssocs(); renderAssocs();
 }
@@ -925,6 +959,52 @@ function spanText(sp){
 }
 
 // يحفظ حقولا لعضو واحد (في وضع العرض يحفظ على الشاشة فقط)
+// حفظ قيمة خانة في جدول الاستلامات (حصصي: مبلغ، سهمي: عدد أسهم)
+async function saveShareCell(mid, month, raw){
+  const isMember=shareSplit()==='member';
+  const v=Number(raw||0);
+  if(!(v>=0)){ say('القيمة غير صحيحة.', false); return renderShares(); }
+  let row;
+  if(isMember){ row={shares:0, amount:v}; }
+  else {
+    const val=Number(S.cur.share_value||0);
+    if(!(val>0)){ say('اكتب قيمة السهم أولا.', false); return renderShares(); }
+    if(Math.round(v)!==v){ say('عدد الأسهم يكون رقما صحيحا.', false); return renderShares(); }
+    row={shares:v, amount:v*val};
+  }
+  if(DEMO){ S.shareRec[mid+'|'+month]={member_id:mid, month_index:month, ...row}; say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
+  const {error}=await sb.from('share_receipts').upsert({association_id:S.cur.id, member_id:mid, month_index:month, ...row, updated_at:new Date().toISOString()}, {onConflict:'member_id,month_index'});
+  if(error){ say('لم يُحفظ: '+error.message, false); return renderShares(); }
+  S.shareRec[mid+'|'+month]={member_id:mid, month_index:month, ...row};
+  say('تم الحفظ.', true);
+  renderShares();
+}
+// حفظ عدد أسهم العضو (سهمي) أو مبلغه (حصصي)، وتحديث اشتراكه تلقائيا
+async function saveShareMember(mid, raw){
+  const v=Number(raw||0);
+  if(shareSplit()==='member'){
+    if(!(v>=0)) { say('المبلغ غير صحيح.', false); return; }
+    return savePatch(mid, {subscription:v}, 'تم حفظ مبلغ العضو.');
+  }
+  const val=Number(S.cur.share_value||0);
+  if(!(val>0)){ say('اكتب قيمة السهم أولا.', false); return; }
+  if(!(Math.round(v)===v && v>=1)){ say('عدد الأسهم رقم صحيح 1 أو أكثر.', false); return; }
+  return savePatch(mid, {shares:v, subscription:v*val}, 'تم حفظ عدد أسهم العضو.');
+}
+async function saveShareValue(){
+  const v=Number(document.getElementById('shVal').value);
+  if(!(v>0)){ say('اكتب قيمة سهم أكبر من صفر.', false); return; }
+  if(DEMO){ S.cur.share_value=v; say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
+  const {error}=await sb.from('associations').update({share_value:v}).eq('id',S.cur.id);
+  if(error){ say('لم تُحفظ القيمة: '+error.message, false); return; }
+  // تحديث اشتراك كل عضو = عدد أسهمه × قيمة السهم
+  await Promise.all(S.members.map(m=>sb.from('members').update({subscription:Number(m.shares||1)*v}).eq('id',m.id)));
+  await loadAssocs(); S.cur=S.assocs.find(a=>a.id===S.cur.id)||S.cur;
+  await loadCurrent();
+  say('تم حفظ قيمة السهم، وحُدّث اشتراك كل عضو.', true);
+  renderShares();
+}
+
 async function savePatch(id, patch, okText){
   const m=S.members.find(x=>x.id===id); if(!m) return;
   if(DEMO){ Object.assign(m,patch); say('وضع العرض: لا يُحفظ.', true); renderSubs(); return; }
@@ -949,8 +1029,64 @@ function setField(id, field, value){
   savePatch(id, {[field]: v}, 'تم الحفظ.');
 }
 
+function renderShares(){
+  const box=document.getElementById('p-subs');
+  const M=curM(), split=shareSplit(), isMember=split==='member';
+  const val=Number(S.cur.share_value||0);
+  const totalShares=S.members.reduce((t,m)=>t+Number(m.shares||1),0);
+  const pot=S.members.reduce((t,m)=>t+Number(m.subscription||0),0);
+  let h=`<div class="card"><h3 style="margin:0 0 8px"><i class="ti ti-adjustments"></i> نمط ${shareModeName()}</h3>
+    <div class="muted">${isMember?'لكل عضو مبلغه الخاص، ويستلم حسب الجدول الذي تدخله.':'كل سهم له قيمة واحدة، والعضو يدفع قيمة كل أسهمه دفعة واحدة كل شهر.'}
+    ${split==='grouped'?' الأسهم تُصرف مجتمعة لكل عضو.':(isMember?'':' الأسهم تُصرف متفرقة.')} ترتيب الصرف: ${esc(S.cur.share_order||'—')}</div>
+    ${isMember?'':`<div class="row" style="margin-top:8px"><div><label>قيمة السهم (ريال)</label><input id="shVal" type="number" min="0" step="0.001" value="${val||''}" style="width:140px"></div><button class="sec" onclick="saveShareValue()"><i class="ti ti-device-floppy"></i> حفظ قيمة السهم</button></div>
+    <div class="muted" style="margin-top:6px">إجمالي الأسهم: ${totalShares} · القدرة الشهرية: ${fmt(totalShares*val)} ريال</div>`}
+  </div>`;
+
+  // الأعضاء: المبلغ أو عدد الأسهم
+  h+=`<div class="card"><h3 style="margin:0 0 8px">الأعضاء</h3><div class="sheet"><table class="xl"><thead><tr><th class="c1">NO</th><th class="c2">الاسم</th><th>${isMember?'مبلغ الاشتراك':'عدد الأسهم'}</th><th>المستحق شهريا</th></tr></thead><tbody>`;
+  S.members.forEach((m,idx)=>{
+    const input = isMember
+      ? `<input type="number" min="0" step="0.001" value="${m.subscription??''}" style="width:110px" onchange="saveShareMember('${m.id}',this.value)">`
+      : `<input type="number" min="1" step="1" value="${m.shares||1}" style="width:90px" onchange="saveShareMember('${m.id}',this.value)">`;
+    h+=`<tr><td class="c1">${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${input}</td><td>${fmt(m.subscription)}</td></tr>`;
+  });
+  h+='</tbody></table></div></div>';
+
+  // جدول الاستلامات: الشهور صفوف، الأعضاء أعمدة
+  h+=`<div class="card"><h3 style="margin:0 0 8px">جدول الاستلامات</h3>
+    <div class="muted">${isMember?'اكتب المبلغ الذي استلمه العضو في ذلك الشهر.':'اكتب عدد الأسهم التي استلمها العضو في ذلك الشهر. القيمة تُحسب تلقائيا.'} الشهر الذي مجموعه لا يطابق الصحيح يظهر بالأحمر.</div>
+    <div class="sheet" style="max-height:72vh"><table class="xl"><thead><tr><th class="c1">الشهر</th>`;
+  S.members.forEach((m,idx)=>{ h+=`<th>${idx+1}. ${esc(m.name)}</th>`; });
+  h+=`<th>المجموع</th></tr></thead><tbody>`;
+  const colTot=S.members.map(()=>0);
+  for(let i=1;i<=M;i++){
+    let rowTot=0;
+    h+=`<tr><td class="c1">${i} · ${monthLabel(S.cur.start_month||'2022-10-01',i-1)}</td>`;
+    S.members.forEach((m,idx)=>{
+      const r=S.shareRec[m.id+'|'+i];
+      const v=r ? Number(isMember?r.amount:r.shares) : 0;
+      rowTot+=isMember?Number(r?r.amount:0):Number(r?r.shares:0);
+      colTot[idx]+=isMember?Number(r?r.amount:0):Number(r?r.shares:0);
+      h+=`<td><input type="number" min="0" step="${isMember?'0.001':'1'}" value="${v||''}" style="width:90px" onchange="saveShareCell('${m.id}',${i},this.value)"></td>`;
+    });
+    h+=`<td>${isMember?fmt(rowTot):rowTot}</td></tr>`;
+  }
+  h+='</tbody></table></div>';
+  h+=`<div class="muted" style="margin-top:8px">المستلم حتى الآن لكل عضو مقابل حصته:</div><div class="sheet"><table class="xl"><thead><tr><th class="c2">الاسم</th><th>المستلم</th><th>المطلوب</th><th>الحالة</th></tr></thead><tbody>`;
+  S.members.forEach((m,idx)=>{
+    const got=colTot[idx];
+    const want=isMember?Number(m.subscription||0)*M:Number(m.shares||1);
+    const ok = isMember ? true : (split==='grouped' ? (got===want && (()=>{let c=0; for(let i=1;i<=M;i++){ const r=S.shareRec[m.id+'|'+i]; if(r&&Number(r.shares)>0) c++; } return c<=1; })()) : got===want);
+    const label = isMember ? '—' : (ok?'مكتمل':'غير مكتمل');
+    h+=`<tr><td class="c2">${esc(m.name)}</td><td>${isMember?fmt(got):got}</td><td>${isMember?'—':want}</td><td class="${ok?'':'bad'}">${label}${split==='grouped'&&!ok?' (الأسهم يجب أن تُصرف في شهر واحد)':''}</td></tr>`;
+  });
+  h+='</tbody></table></div></div>';
+  box.innerHTML=h;
+}
+
 function renderSubs(){
   const box=document.getElementById('p-subs');
+  if(S.cur.distribution_mode==='shares'){ return renderShares(); }
   const M=curM(), H=Math.floor(M/2);
   const plan=curPlan();
   const modeLabel=S.cur.distribution_mode==='pyramid'?'هرمي':'أسهم (لم يُبنَ بعد)';
@@ -1362,7 +1498,7 @@ async function copyWa(){
 // ---------- الصفحة 5: الجدول الكامل ----------
 function renderSchedule(){
   const box=document.getElementById('p-schedule');
-  if(S.cur.distribution_mode!=='pyramid'){ box.innerHTML='<div class="card muted">جدول نمط الأسهم لم يُبنَ بعد.</div>'; return; }
+  if(S.cur.distribution_mode!=='pyramid'){ box.innerHTML='<div class="card muted">هذه الجمعية بنمط حصص/سهمي. الاستلامات تُدخل من صفحة الاستلامات.</div>'; return; }
   const M=curM(), start=S.cur.start_month||'2022-10-01';
   const plan=curPlan(), cell=plan.cell;
   // مطابق للأكسل: الأسماء أعمدة، والشهور صفوف، والأحدث في الأعلى
