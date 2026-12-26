@@ -1039,6 +1039,31 @@ async function recalcGrouped(m){
     if(!DEMO) await sb.from('payout_roles').update({amount:amt}).eq('id',rows[i].id);
   }
 }
+// المجتمع: تغيير مبلغ حصة يوزّع الفرق تلقائيا على بقية حصص العضو، فيبقى مجموع أسهمه ثابتا
+async function redistributeGrouped(row, v){
+  const m=S.members.find(x=>x.id===row.member_id);
+  const val=Number(S.cur.share_value||0);
+  const total=r3(Number(m.shares||1)*val);
+  if(v>total){ say('المبلغ أكبر من قيمة أسهم هذا العضو ('+fmt(total)+' ريال).', false); return false; }
+  const others=(S.roles||[]).filter(r=>r.member_id===row.member_id && r.id!==row.id).sort((a,b)=>Number(a.role_no)-Number(b.role_no));
+  if(!others.length){
+    if(Math.abs(v-total)>0.001){ say('هذا العضو له حصة واحدة، وقيمتها كل أسهمه ('+fmt(total)+' ريال).', false); return false; }
+    await writeAmount(row, v); return true;
+  }
+  const remainder=r3(total-v);
+  if(remainder<=0){ say('لا يبقى شيء لبقية الحصص. اختر مبلغا أقل.', false); return false; }
+  const each=r3(remainder/others.length);
+  await writeAmount(row, v);
+  for(let i=0;i<others.length;i++){
+    const amt = i===others.length-1 ? r3(remainder-each*(others.length-1)) : each;
+    await writeAmount(others[i], amt);
+  }
+  return true;
+}
+async function writeAmount(row, amt){
+  row.amount=amt;
+  if(!DEMO) await sb.from('payout_roles').update({amount:amt}).eq('id',row.id);
+}
 async function recalcAllGrouped(){
   for(const m of S.members){ await recalcGrouped(m); }
 }
@@ -1064,6 +1089,16 @@ async function saveRole(id, field, value){
     const cur=(S.roles||[]).find(r=>r.id===id); if(!cur) return renderShares();
     const newNo = field==='role_no' ? v : cur.role_no;
     if((S.roles||[]).some(r=>r.id!==id && Number(r.role_no)===Number(newNo))){ say('الاستلام المفرد: هذا الدور مستخدم لشخص آخر. اختر رقما آخر.', false); return renderShares(); }
+  }
+  if(field==='amount' && shareSplit()!=='member'){
+    const row=(S.roles||[]).find(r=>r.id===id);
+    const mem=row && S.members.find(x=>x.id===row.member_id);
+    if(row && mem && mem.share_spread==='grouped'){
+      const ok=await redistributeGrouped(row, v);
+      if(!ok) return renderShares();
+      if(DEMO){ say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
+      await loadCurrent(); say('تم الحفظ، ووُزّع الفرق على بقية الحصص.', true); return renderShares();
+    }
   }
   if(DEMO){ const r=S.roles.find(x=>x.id===id); if(r) r[field]=v; say('وضع العرض: لا يُحفظ.', true); return renderShares(); }
   const {error}=await sb.from('payout_roles').update({[field]:v}).eq('id',id);
