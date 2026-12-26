@@ -263,7 +263,7 @@ async function loadAssocs(){
 
 async function loadCurrent(){
   if(!S.cur) return;
-  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; S.guarantees=[]; S.payouts=[]; S.wills=[]; S.access=[]; S.profiles={}; return; }
+  if(DEMO){ S.members=DEMO_MEMBERS.map(m=>({...m})); S.payments=DEMO_PAYMENTS.map(p=>({...p})); S.joined={}; S.changed={}; S.changes=[]; S.debtPay=[]; S.guarantees=[]; S.payouts=[]; S.wills=[]; S.pledges={}; S.intake={}; S.access=[]; S.profiles={}; return; }
   const id=S.cur.id;
   const [mRes,pRes,aRes,cRes,dRes,gRes,prRes]=await Promise.all([
     sb.from('members').select('id,name,phone,subscription,active,created_at,round1,round2,receipt_type,position,amount1,amount2,status').eq('association_id',id).order('subscription',{ascending:false}).order('name'),
@@ -275,6 +275,8 @@ async function loadCurrent(){
     sb.from('member_profiles').select('member_id,selfie_path,id_photo_path,signature_path,id_expiry,id_number,agreed_at').eq('association_id',id)
   ]);
   S.guarantees = gRes.data || [];
+  { const plRes = await sb.from('member_pledges').select('member_id,accepted_at').eq('association_id',id); S.pledges={}; (plRes.data||[]).forEach(x=>{ S.pledges[x.member_id]=x; }); }
+  { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,updated_at').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
   { const wRes = await sb.from('member_wills').select('id,member_id,content_hash,signed_at,signed_in_person,status,member_signed_at').eq('association_id',id).order('signed_at',{ascending:false}); S.wills = wRes.data || []; }
   { const aRes = await sb.from('access_accounts').select('id,member_id,guarantee_id,role,must_change,last_login_at').eq('association_id',id); S.access = aRes.data || []; }
   { const poRes = await sb.from('member_payouts').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at'); S.payouts = poRes.data || []; }
@@ -844,17 +846,26 @@ async function viewDoc(path){
   window.open(data.signedUrl,'_blank','noopener');
 }
 
+function joinCell(m){
+  const it=(S.intake||{})[m.id], pl=(S.pledges||{})[m.id];
+  const sw=(S.wills||[]).find(w=>w.member_id===m.id && w.status==='signed');
+  const row=(ok,t)=>`<div style="white-space:nowrap">${ok?'<span style="color:#14532d">✔</span>':'<span class="muted">○</span>'} ${t}</div>`;
+  return row(!!it, it?'تسجيل: '+dateOf(it.updated_at):'تسجيل')
+    + row(!!pl, pl?'تعهد: '+dateOf(pl.accepted_at):'تعهد')
+    + row(!!sw, sw?'وصية: '+dateOf(sw.member_signed_at||sw.signed_at):'وصية');
+}
 function renderMembers(){
   const box=document.getElementById('p-members');
   let h=`<div class="card"><div class="row muted">
     <span><i class="ti ti-users"></i> عدد الأعضاء: ${S.members.length}</span>
     <span>· مجموع الاشتراكات الشهرية: ${fmt(S.members.reduce((t,m)=>t+Number(m.subscription||0),0))} ريال</span>
   </div></div>`;
-  h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الهاتف</th><th>تاريخ الانضمام</th><th>آخر تعديل</th><th>الحالة</th><th>واتساب</th></tr></thead><tbody>';
+  h+='<div class="card"><div class="sheet"><table class="xl"><thead><tr><th>NO</th><th class="c2">الاسم</th><th>الهاتف</th><th>تاريخ الانضمام</th><th>آخر تعديل</th><th>الحالة</th><th>الانضمام</th><th>واتساب</th></tr></thead><tbody>';
   S.members.forEach((m,idx)=>{
     h+=`<tr><td>${idx+1}</td><td class="c2">${esc(m.name)}</td><td>${esc(m.phone||'—')}</td>
       <td>${dateOf(S.joined[m.id]||m.created_at)}</td><td>${dateOf(S.changed[m.id])}</td>
       <td><select onchange="setStatus('${m.id}',this.value)">${STATUS_OPTS.map(o=>`<option value="${o[0]}" ${(m.status||'active')===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></td>
+      <td>${joinCell(m)}</td>
       <td>${waLink(m)?`<a class="sec" style="padding:4px 10px;text-decoration:none" target="_blank" rel="noopener" href="${waLink(m)}"><i class="ti ti-brand-whatsapp"></i> إرسال</a>`:'—'}</td></tr>`;
   });
   h+='</tbody></table></div></div>';
