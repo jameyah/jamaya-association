@@ -317,8 +317,21 @@ async function grantCreator(){
   document.getElementById('crEmail').value='';
   await loadAssocs(); renderAssocs();
 }
+// تأكيدان قبل أي تغيير مهم: رسالة تحذير ثم كلمة مرور الحساب
+async function twoStepConfirm(warning){
+  if(!confirm(warning)) return false;
+  if(DEMO){ say('وضع العرض: لا يُنفَّذ شيء.', true); return false; }
+  const pw=prompt('التأكيد الثاني: اكتب كلمة مرور حسابك');
+  if(!pw){ say('لم يُنفَّذ شيء.', false); return false; }
+  const got=await sb.auth.getUser();
+  const email=got.data&&got.data.user&&got.data.user.email;
+  if(!email){ say('تعذّر التحقق من حسابك. أعد تسجيل الدخول.', false); return false; }
+  const chk=await sb.auth.signInWithPassword({email, password:pw});
+  if(chk.error){ say('كلمة المرور غير صحيحة. لم يُنفَّذ شيء.', false); return false; }
+  return true;
+}
 async function revokeCreator(uid, email){
-  if(!confirm('سحب صلاحية تكوين الجمعيات من: '+email+'؟\nالجمعيات التي كوّنها تبقى كما هي ولا تُحذف.')) return;
+  if(!await twoStepConfirm('سحب صلاحية تكوين الجمعيات من: '+email+'؟\nالجمعيات التي كوّنها تبقى كما هي ولا تُحذف.')) return;
   if(DEMO){ say('وضع العرض: لا يُسحب شيء.', true); return; }
   const {error}=await sb.rpc('revoke_association_creator', {p_user:uid});
   if(error){ say('لم تُسحب الصلاحية: '+error.message, false); return; }
@@ -686,7 +699,7 @@ const STATUS_OPTS=[['active','نشط'],['paused','متوقف (لا يدفع ال
 async function setStatus(id, value){
   const m=S.members.find(x=>x.id===id); if(!m) return;
   if(value==='closed' || value==='deceased'){
-    if(!confirm('تأكيد: '+(value==='closed'?'خروج العضو':'وفاة العضو')+'؟ يتوقف استحقاقه من شهر الخروج.')){ renderMembers(); return; }
+    if(!await twoStepConfirm('تأكيد: '+(value==='closed'?'خروج العضو':'وفاة العضو')+'؟ يتوقف استحقاقه من شهر الخروج.')){ renderMembers(); return; }
     const x=Number(prompt('أول شهر لا يدفع فيه (رقم الشهر، من 1 إلى '+curM()+')'));
     if(!(x>=1 && x<=curM())){ say('رقم الشهر غير صحيح، لم يتغير شيء.', false); renderMembers(); return; }
     const change={member_id:id, from_month:x, amount:0, approved_at:new Date().toISOString(), note: value==='closed'?'خروج':'وفاة'};
@@ -697,7 +710,7 @@ async function setStatus(id, value){
     await loadCurrent(); renderMembers();
     return;
   }
-  if(value!=='active' && !confirm('تغيير حالة العضو إلى: '+(STATUS_OPTS.find(o=>o[0]===value)||[])[1]+'؟')){ renderMembers(); return; }
+  if(value!=='active' && !(await twoStepConfirm('تغيير حالة العضو إلى: '+(STATUS_OPTS.find(o=>o[0]===value)||[])[1]+'؟'))){ renderMembers(); return; }
   await savePatch(id, {status:value}, 'تم تغيير الحالة.');
   renderMembers();
 }
@@ -1087,8 +1100,25 @@ function memberFormHtml(){
       <div><label>العنوان (اختياري)</label><input id="mfAddr" value="${v('address')}" style="width:100%"></div>
       <div><label>تاريخ انتهاء البطاقة (اختياري)</label><input id="mfExpiry" type="date" value="${v('id_expiry')}" style="width:100%"></div>
     </div>
-    <div class="row" style="margin-top:12px"><button onclick="saveMemberForm()"><i class="ti ti-device-floppy"></i> حفظ</button><button class="sec" onclick="closeMemberForm()">إلغاء</button></div>
+    <div class="row" style="margin-top:12px"><button onclick="saveMemberForm()"><i class="ti ti-device-floppy"></i> حفظ</button><button class="sec" onclick="closeMemberForm()">إلغاء</button>${isAdd?'':'<button class="warn" onclick="deleteMember()"><i class="ti ti-trash"></i> حذف العضو</button>'}</div>
   </div>`;
+}
+async function deleteMember(){
+  if(!MF||MF.mode!=='edit') return;
+  const m=S.members.find(x=>x.id===MF.id); if(!m) return;
+  const ok=await twoStepConfirm('تحذير صارم: سيُحذف العضو "'+m.name+'" نهائياً مع دفعاته واستلاماته وصرفياته وبيانات دخوله وبطاقته وتعهداته وملفاته المرفوعة.\n\nهل أنت متأكد؟');
+  if(!ok) return;
+  const assocId=m.association_id;
+  for(const bucket of ['receipts','member-docs']){
+    const files=await sb.storage.from(bucket).list(assocId+'/'+m.id,{limit:1000});
+    if(files.error){ say('تعذّر قراءة ملفات العضو: '+files.error.message, false); return; }
+    const paths=(files.data||[]).filter(x=>x.id).map(x=>assocId+'/'+m.id+'/'+x.name);
+    if(paths.length){ const rm=await sb.storage.from(bucket).remove(paths); if(rm.error){ say('تعذّر حذف الملفات: '+rm.error.message, false); return; } }
+  }
+  const {error}=await sb.from('members').delete().eq('id', m.id);
+  if(error){ say('لم يُحذف العضو: '+error.message, false); return; }
+  MF=null; say('تم حذف العضو.', true);
+  await loadCurrent(); renderMembers();
 }
 async function saveMemberForm(){
   if(!MF) return;
@@ -1285,7 +1315,7 @@ async function addRole(){
   say('أُضيف استلام جديد. عدّل رقم الدور والعضو والمبلغ.', true); renderShares();
 }
 async function deleteRole(id){
-  if(!confirm('حذف هذا الاستلام؟')) return;
+  if(!await twoStepConfirm('تحذير: حذف هذا الاستلام نهائياً.')) return;
   const row_del=(S.roles||[]).find(r=>r.id===id)||{};
   if(DEMO){ S.roles=S.roles.filter(r=>r.id!==id); return renderShares(); }
   const {error}=await sb.from('payout_roles').delete().eq('id',id);
