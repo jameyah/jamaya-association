@@ -525,7 +525,6 @@ function renderAssocs(){
     <div class="muted">أنت تصبح مسؤول الجمعية التي تكونها، وتدير أعضاءها وبياناتها بنفسك.</div>
     <div class="row" style="margin-top:8px">
       <div><label>اسم الجمعية</label><input id="nA_name" style="width:220px"></div>
-      <div><label>الرمز (أحرف إنجليزية صغيرة وأرقام وشرطة)</label><input id="nA_slug" dir="ltr" style="width:180px"></div>
       <div><label>عدد الشهور</label><input id="nA_months" type="number" min="1" max="240" style="width:90px"></div>
       <div><label>بداية الجمعية</label><input id="nA_start" type="date"></div>
       <div><label>يوم الاستحقاق (1-28)</label><input id="nA_due" type="number" min="1" max="28" value="1" style="width:90px"></div>
@@ -573,10 +572,16 @@ function renderAssocs(){
       </details>` : ''}
     </div>`).join('')+'</div>';
 }
+// رمز داخلي يُنشئه النظام تلقائياً (لا علاقة له باسم الجمعية)
+function makeAssocCode(){
+  const chars='abcdefghijklmnopqrstuvwxyz0123456789';
+  let c='j'; const arr=new Uint32Array(8); crypto.getRandomValues(arr);
+  for(const n of arr) c+=chars[n%chars.length];
+  return c;
+}
 async function createAssoc(){
   if(DEMO){ say('وضع العرض: لا تُنشأ جمعيات.', true); return; }
   const name=document.getElementById('nA_name').value.trim();
-  const slug=document.getElementById('nA_slug').value.trim();
   const months=Number(document.getElementById('nA_months').value);
   const start=document.getElementById('nA_start').value;
   const due=Number(document.getElementById('nA_due').value);
@@ -587,11 +592,16 @@ async function createAssoc(){
   const shareOrder = document.getElementById('nA_order').value;
   if(mode==='shares' && split!=='member' && !(shareVal>0)){ say('اكتب قيمة السهم.', false); return; }
   if(!name){ say('اكتب اسم الجمعية.', false); return; }
-  if(!/^[a-z0-9-]{3,40}$/.test(slug)){ say('الرمز: أحرف إنجليزية صغيرة وأرقام وشرطة فقط، من 3 إلى 40.', false); return; }
   if(!(months>=1 && months<=240)){ say('عدد الشهور بين 1 و 240.', false); return; }
   if(!start){ say('حدد بداية الجمعية.', false); return; }
   if(!(due>=1 && due<=28)){ say('يوم الاستحقاق بين 1 و 28.', false); return; }
-  const {data:newId,error}=await sb.rpc('create_association', {p_name:name, p_slug:slug, p_months:months, p_start:start, p_due:due, p_mode:mode});
+  let slug='', newId=null, error=null;
+  for(let attempt=0; attempt<3; attempt++){
+    slug=makeAssocCode();
+    const r=await sb.rpc('create_association', {p_name:name, p_slug:slug, p_months:months, p_start:start, p_due:due, p_mode:mode});
+    newId=r.data; error=r.error;
+    if(!error || !/duplicate|unique/i.test(error.message||'')) break;
+  }
   if(error){ say('لم تُكوَّن الجمعية: '+error.message, false); return; }
   if(mode==='shares'){
     const patch={share_split:split, share_order:shareOrder};
@@ -599,7 +609,7 @@ async function createAssoc(){
     const {error:e2}=await sb.from('associations').update(patch).eq('id',newId);
     if(e2){ say('كُوّنت الجمعية لكن لم تُحفظ إعدادات الحصص: '+e2.message, false); return; }
   }
-  say('تم تكوين الجمعية، وأنت مسؤولها.', true);
+  say('تم تكوين الجمعية، وأنت مسؤولها. رمز الجمعية: '+slug, true);
   await loadAssocs(); renderAssocs();
 }
 async function addAdmin(assocId){
