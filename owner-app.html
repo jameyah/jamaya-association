@@ -604,7 +604,16 @@ async function addAdmin(assocId){
   await loadAssocs(); renderAssocs();
 }
 async function removeManager(assocId, userId){
-  if(!confirm('سحب إدارة هذه الجمعية من هذا المسؤول؟')) return;
+  const pwEl=document.getElementById('mgrPw_'+assocId+'_'+userId);
+  const pw=pwEl?pwEl.value:''; if(pwEl) pwEl.value='';
+  if(!pw){ say('اكتب كلمة مرور حسابك لتأكيد سحب الصلاحية.', false); return; }
+  if(!confirm('تحذير: سيفقد هذا المسؤول الوصول إلى هذه الجمعية فوراً.\n\nهل أنت متأكد من سحب الصلاحية؟')) return;
+  if(DEMO){ say('وضع العرض: لا يُسحب شيء.', true); return; }
+  const got=await sb.auth.getUser();
+  const email=got.data && got.data.user && got.data.user.email;
+  if(!email){ say('تعذّر التحقق من حسابك. أعد تسجيل الدخول.', false); return; }
+  const chk=await sb.auth.signInWithPassword({email, password:pw});
+  if(chk.error){ say('كلمة المرور غير صحيحة. لم تُسحب الصلاحية.', false); return; }
   const {error}=await sb.rpc('remove_association_manager', {p_assoc:assocId, p_user:userId});
   if(error){ say('لم يُسحب: '+error.message, false); return; }
   say('تم سحب الإدارة.', true); await loadAssocs(); renderAssocs();
@@ -618,7 +627,7 @@ function managersHtml(a){
   const list=(S.managers||[]).filter(x=>x.association_id===a.id);
   const pend=(S.pendingMgrs||[]).filter(x=>x.association_id===a.id);
   if(!list.length && !pend.length) return '<div class="muted">لا يوجد مسؤول بعد.</div>';
-  return list.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span dir="ltr">${esc(x.email||'—')}</span><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removeManager('${a.id}','${x.user_id}')">سحب الإدارة</button></div>`).join('')
+  return list.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span dir="ltr">${esc(x.email||'—')}</span><span style="display:flex;gap:6px;align-items:center"><input type="password" id="mgrPw_${a.id}_${x.user_id}" placeholder="كلمة مرورك" autocomplete="current-password" style="width:130px;padding:3px 6px;font-size:12px"><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removeManager('${a.id}','${x.user_id}')">سحب الإدارة</button></span></div>`).join('')
     + pend.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0;color:#92400e"><span dir="ltr">${esc(x.email)} (بانتظار التسجيل)</span><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removePendingManager('${a.id}','${esc(x.email)}')">إلغاء</button></div>`).join('');
 }
 async function deleteAssoc(id){
