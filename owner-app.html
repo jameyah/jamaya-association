@@ -619,6 +619,16 @@ async function removeManager(assocId, userId){
   say('تم سحب الإدارة.', true); await loadAssocs(); renderAssocs();
 }
 async function removePendingManager(assocId, email){
+  const pwEl=document.getElementById('mgrPw_'+assocId+'_'+email);
+  const pw=pwEl?pwEl.value:''; if(pwEl) pwEl.value='';
+  if(!pw){ say('اكتب كلمة مرور حسابك لتأكيد الإلغاء.', false); return; }
+  if(!confirm('تحذير: سيُلغى تعيين هذا المسؤول المعلّق.\n\nهل أنت متأكد؟')) return;
+  if(DEMO){ say('وضع العرض: لا يُلغى شيء.', true); return; }
+  const got=await sb.auth.getUser();
+  const myEmail=got.data && got.data.user && got.data.user.email;
+  if(!myEmail){ say('تعذّر التحقق من حسابك. أعد تسجيل الدخول.', false); return; }
+  const chk=await sb.auth.signInWithPassword({email:myEmail, password:pw});
+  if(chk.error){ say('كلمة المرور غير صحيحة. لم يُلغَ شيء.', false); return; }
   const {error}=await sb.rpc('remove_pending_manager', {p_assoc:assocId, p_email:email});
   if(error){ say('لم يُلغَ: '+error.message, false); return; }
   say('تم إلغاء الإضافة المعلّقة.', true); await loadAssocs(); renderAssocs();
@@ -628,7 +638,7 @@ function managersHtml(a){
   const pend=(S.pendingMgrs||[]).filter(x=>x.association_id===a.id);
   if(!list.length && !pend.length) return '<div class="muted">لا يوجد مسؤول بعد.</div>';
   return list.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0"><span dir="ltr">${esc(x.email||'—')}</span><span style="display:flex;gap:6px;align-items:center"><input type="password" id="mgrPw_${a.id}_${x.user_id}" placeholder="كلمة مرورك" autocomplete="current-password" style="width:130px;padding:3px 6px;font-size:12px"><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removeManager('${a.id}','${x.user_id}')">سحب الإدارة</button></span></div>`).join('')
-    + pend.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0;color:#92400e"><span dir="ltr">${esc(x.email)} (بانتظار التسجيل)</span><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removePendingManager('${a.id}','${esc(x.email)}')">إلغاء</button></div>`).join('');
+    + pend.map(x=>`<div class="row" style="justify-content:space-between;padding:4px 0;color:#92400e"><span dir="ltr">${esc(x.email)} (بانتظار التسجيل)</span><span style="display:flex;gap:6px;align-items:center"><input type="password" id="mgrPw_${a.id}_${esc(x.email)}" placeholder="كلمة مرورك" autocomplete="current-password" style="width:130px;padding:3px 6px;font-size:12px"><button class="sec" style="padding:2px 8px;font-size:12px" onclick="removePendingManager('${a.id}','${esc(x.email)}')">إلغاء</button></span></div>`).join('');
 }
 async function deleteAssoc(id){
   const a=S.assocs.find(x=>x.id===id); if(!a) return;
@@ -637,6 +647,7 @@ async function deleteAssoc(id){
   const pw=pwEl.value; pwEl.value='';
   if(typed!==a.name){ say('اسم الجمعية المكتوب لا يطابق تماما. لم يُحذف شيء.', false); return; }
   if(!pw){ say('اكتب كلمة مرور حسابك للتأكيد.', false); return; }
+  if(!confirm('تحذير: حذف الجمعية "'+a.name+'" نهائي ولا يمكن التراجع عنه، وسيُحذف معه كل ما فيها (الأعضاء، الاشتراكات، الملفات المرفوعة).\n\nهل أنت متأكد؟')) return;
   if(DEMO){ say('وضع العرض: لا يُحذف شيء.', true); return; }
   const got=await sb.auth.getUser();
   const email=got.data && got.data.user && got.data.user.email;
