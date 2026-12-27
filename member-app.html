@@ -171,7 +171,13 @@
 <script>
 const API = 'https://sajdslecqsptdnktdniw.supabase.co/functions/v1/member-access';
 const KEY = 'sb_publishable_2DCiVO1FlLhrFmcUwyTvNA_v9ICS-WK';
-const ACCESS = new URLSearchParams(location.search).get('a') || '';
+const ACCESS = (function(){
+  const fromUrl = new URLSearchParams(location.search).get('a') || '';
+  try {
+    if (fromUrl) { localStorage.setItem('jamaya_access', fromUrl); return fromUrl; }
+    return localStorage.getItem('jamaya_access') || '';
+  } catch (e) { return fromUrl; }
+})();
 let CODE = '';          // يبقى في الذاكرة فقط لهذه الجلسة
 let VIEW = null;        // آخر بيانات وصلت من الخادم
 let SIG = { drawn:false, drawing:false };
