@@ -1021,6 +1021,34 @@ td{border:1px solid #999;padding:8px 10px;font-size:15px}td.k{background:#f2f2f2
   if(!w){ say('المتصفح منع النافذة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.', false); return; }
   w.document.open(); w.document.write(html); w.document.close();
 }
+// سند قبض قابل للطباعة لكل دفعة مؤكدة
+function printReceiptVoucher(paymentId){
+  const p=(S.payments||[]).find(x=>String(x.id)===String(paymentId));
+  if(!p){ say('لم أجد هذه الدفعة.', false); return; }
+  const mem=S.members.find(x=>x.id===p.member_id);
+  const esc2=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const amount=Number(p.amount||p.ocr_amount||0);
+  const when=String(p.decided_at||p.submitted_at||'').slice(0,10);
+  const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>سند قبض</title>
+<style>body{font-family:Tahoma,system-ui,sans-serif;margin:32px;color:#111}h1{font-size:22px;text-align:center;margin:0 0 4px}
+.sub{text-align:center;color:#555;margin-bottom:24px}table{width:100%;border-collapse:collapse;margin-top:12px}
+td{border:1px solid #999;padding:8px 10px;font-size:15px}td.k{background:#f2f2f2;width:32%;font-weight:bold}
+.sign{display:flex;justify-content:space-between;margin-top:56px}.sign div{width:44%;border-top:1px solid #000;padding-top:6px;text-align:center}
+.note{margin-top:28px;font-size:12px;color:#555;line-height:1.7}@media print{button{display:none}}</style></head><body>
+<h1>سند قبض</h1><div class="sub">${esc2(S.cur?S.cur.name:'')}</div>
+<table><tr><td class="k">رقم السند</td><td dir="ltr">${esc2(receiptNo(p))}</td></tr>
+<tr><td class="k">استُلم من</td><td>${esc2(mem?mem.name:'—')}</td></tr>
+<tr><td class="k">المبلغ</td><td>${esc2(fmt(amount))} ريال عماني</td></tr>
+<tr><td class="k">عن الشهر</td><td>${esc2(p.month_index)}</td></tr>
+<tr><td class="k">نوع الدفعة</td><td>${p.kind==='subscription'?'قسط شهري':esc2(p.kind||'—')}</td></tr>
+<tr><td class="k">تاريخ الاستلام</td><td dir="ltr">${esc2(when)}</td></tr></table>
+<div class="sign"><div>توقيع المستلم (المسؤول)</div><div>توقيع العضو</div></div>
+<div class="note">أُعدّ هذا السند من نظام الجمعية لتوثيق استلام الدفعة المذكورة. نسخة منه تُحفظ لدى الجمعية.</div>
+<button onclick="window.print()" style="margin-top:24px;padding:8px 16px">طباعة</button></body></html>`;
+  const w=window.open('','_blank');
+  if(!w){ say('المتصفح منع النافذة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.', false); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
 function statementHtml(){
   const M=curM();
   const mem=S.members.find(x=>x.id===STATEMENT_MEMBER) || S.members[0];
@@ -1638,7 +1666,7 @@ function renderCollect(){
       <td>${p.ocr_amount!=null?fmt(p.ocr_amount):'—'}</td>
       <td>${p.submitted_at?dateOf(p.submitted_at):'—'}</td>
       <td><span class="pill ${p.status==='confirmed'?'p-ok':p.status==='pending'?'p-wait':'p-no'}">${st[p.status]||p.status}</span></td>
-      <td>${p.receipt_path?`<button class="sec" onclick="viewReceipt('${p.id}')"><i class="ti ti-file"></i> عرض الإيصال</button> `:''}${p.status==='confirmed'?`<button class="sec" onclick="shareToGroup('${p.id}')"><i class="ti ti-brand-whatsapp"></i> إرسال للمجموعة</button> `:''}${p.status==='pending'?`<button onclick="decide('${p.id}','confirmed')"><i class="ti ti-check"></i> تأكيد</button> <button class="warn" onclick="decide('${p.id}','rejected')"><i class="ti ti-x"></i> رفض</button>`:''}</td></tr>`;
+      <td>${p.receipt_path?`<button class="sec" onclick="viewReceipt('${p.id}')"><i class="ti ti-file"></i> عرض الإيصال</button> `:''}${p.status==='confirmed'?`<button class="sec" onclick="printReceiptVoucher('${p.id}')"><i class="ti ti-printer"></i> سند القبض</button> <button class="sec" onclick="shareToGroup('${p.id}')"><i class="ti ti-brand-whatsapp"></i> إرسال للمجموعة</button> `:''}${p.status==='pending'?`<button onclick="decide('${p.id}','confirmed')"><i class="ti ti-check"></i> تأكيد</button> <button class="warn" onclick="decide('${p.id}','rejected')"><i class="ti ti-x"></i> رفض</button>`:''}</td></tr>`;
   });
   pendHtml+='</tbody></table></div>';
 
