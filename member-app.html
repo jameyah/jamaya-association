@@ -154,7 +154,7 @@
     <div class="card">
       <h2>ما صُرف لك</h2>
       <div class="sheet"><table>
-        <thead><tr><th>التاريخ</th><th>المبلغ</th><th>ملاحظة</th></tr></thead>
+        <thead><tr><th>التاريخ</th><th>المبلغ</th><th>طريقة الاستلام</th><th>التأكيد</th></tr></thead>
         <tbody id="mPayouts"></tbody>
       </table></div>
     </div>
@@ -268,6 +268,21 @@ function renderNotices(d){
     + n.map(x=>'<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:6px">'+esc(x.message)+'</div>').join('')
     + '<div class="muted">إن كان لديك اعتراض على أي تغيير، تواصل مع المسؤول مباشرة.</div>'
     + '<div class="row" style="margin-top:8px"><button class="sec" onclick="ackNotices()"><i class="ti ti-check"></i> تم الاطلاع</button></div>';
+}
+function renderPayouts(list){
+  const rows = list.map(p=>{
+    const how = p.method==='bank' ? 'تحويل بنكي'+(p.bank_ref?' (رقم العملية: '+esc(p.bank_ref)+')':'') : (p.method==='cash' ? 'نقداً' : '—');
+    const when = String(p.paid_at||'').slice(0,10);
+    const action = p.recipient_confirmed_at
+      ? '<span style="color:#1b6b3f">✔ أكّدت الاستلام</span>'
+      : '<button onclick="confirmPayout(\''+p.id+'\')">تأكيد استلامي</button>';
+    return '<tr><td>'+esc(when)+'</td><td>'+fmt(p.amount)+'</td><td>'+how+'</td><td>'+action+'</td></tr>';
+  }).join('');
+  $('mPayouts').innerHTML = rows || '<tr><td colspan="4">لم يُصرف لك شيء بعد.</td></tr>';
+}
+async function confirmPayout(id){
+  const r = await api('confirm_payout', {payout_id:id});
+  if(r.status===200) render(r.body);
 }
 async function ackNotices(){
   const r = await api('ack_notices');
@@ -495,8 +510,7 @@ function renderMember(d){
     $('mRows').innerHTML = (s.rows||[]).map(r=>'<tr><td>'+esc(r.month)+'</td><td>'+esc(r.date)+'</td><td>'+fmt(r.due)+'</td><td>'+(r.paid?fmt(r.paid):'—')+'</td><td>'+(r.scheduled?fmt(r.scheduled):'—')+'</td></tr>').join('')
       || '<tr><td colspan="5">لا توجد شهور بعد.</td></tr>';
     renderReceipts(s);
-    $('mPayouts').innerHTML = (s.payouts||[]).map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+fmt(p.amount)+'</td><td>'+esc(p.note||'—')+'</td></tr>').join('')
-      || '<tr><td colspan="3">لم يُصرف لك شيء بعد.</td></tr>';
+    renderPayouts(d.payouts||[]);
   } else {
     $('mStats').innerHTML=''; $('mRows').innerHTML=''; $('mPayouts').innerHTML=''; $('mRecv').innerHTML=''; $('mChanges').innerHTML=''; $('mNext').textContent='';
   }

@@ -83,7 +83,14 @@ async function accountView(acc: any) {
     const { data: nt } = await sb.from("member_notices").select("id,message,created_at").eq("member_id", acc.member_id).is("read_at", null).order("created_at");
     notices = nt || [];
   }
-  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed, pledge, intake, onboarding, notices };
+  let payouts: any[] = [];
+  if (acc.role === "member") {
+    const { data: po } = await sb.from("member_payouts")
+      .select("id,amount,paid_at,paid_by,method,bank_ref,recipient_confirmed_at")
+      .eq("member_id", acc.member_id).order("paid_at", { ascending: true });
+    payouts = po || [];
+  }
+  return { ok: true, role: acc.role, snapshot: snap?.data ?? null, snapshot_at: snap?.updated_at ?? null, will, signed, pledge, intake, onboarding, notices, payouts };
 }
 
 Deno.serve(async (req) => {
@@ -121,6 +128,14 @@ Deno.serve(async (req) => {
   }
   if (acc.must_change) return json({ must_change: true }, action === "login" ? 200 : 403);
 
+  if (action === "confirm_payout") {
+    if (acc.role !== "member") return json({ error: "forbidden" }, 403);
+    const pid = body.payout_id;
+    if (typeof pid !== "string") return json({ error: "bad_request" }, 400);
+    await sb.from("member_payouts").update({ recipient_confirmed_at: new Date().toISOString() })
+      .eq("id", pid).eq("member_id", acc.member_id).is("recipient_confirmed_at", null);
+    return json(await accountView(acc));
+  }
   if (action === "ack_notices") {
     await sb.from("member_notices").update({ read_at: new Date().toISOString() }).eq("member_id", acc.member_id).is("read_at", null);
     return json(await accountView(acc));
