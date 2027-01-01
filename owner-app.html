@@ -357,7 +357,7 @@ async function loadCurrent(){
   { const itRes = await sb.from('member_intake').select('member_id,full_name,id_number,phone,birth_date,address,updated_at,id_card_path,selfie_path,signature_path,id_expiry,will_clause5,owner_entered,member_confirmed_at').eq('association_id',id); S.intake={}; (itRes.data||[]).forEach(x=>{ S.intake[x.member_id]=x; }); }
   { const wRes = await sb.from('member_wills').select('id,member_id,content_hash,signed_at,signed_in_person,status,member_signed_at').eq('association_id',id).order('signed_at',{ascending:false}); S.wills = wRes.data || []; }
   { const aRes = await sb.from('access_accounts').select('id,member_id,guarantee_id,role,must_change,last_login_at').eq('association_id',id); S.access = aRes.data || []; }
-  { const poRes = await sb.from('member_payouts').select('id,member_id,amount,paid_by,note,paid_at').eq('association_id',id).order('paid_at'); S.payouts = poRes.data || []; }
+  { const poRes = await sb.from('member_payouts').select('id,member_id,amount,paid_by,note,paid_at,method,bank_ref,receipt_path,recipient_confirmed_at').eq('association_id',id).order('paid_at'); S.payouts = poRes.data || []; }
   S.profiles = {}; (prRes.data||[]).forEach(x=>{ S.profiles[x.member_id]=x; });
   S.changes = cRes.data || [];
   S.debtPay = dRes.data || [];
@@ -955,17 +955,36 @@ function memberScheduledTotal(memberId){
   for(let i=1;i<=M;i++){ t+=(p.cell[i]&&p.cell[i][memberId])||0; }
   return t;
 }
+function payMethodChanged(memberId){
+  const bank=document.getElementById('poMethod_'+memberId).value==='bank';
+  document.getElementById('poBankBox_'+memberId).style.display=bank?'':'none';
+  document.getElementById('poFileBox_'+memberId).style.display=bank?'':'none';
+}
 async function recordPayout(memberId){
   const amt=Number(document.getElementById('poAmt_'+memberId).value);
+  const method=document.getElementById('poMethod_'+memberId).value;
+  const ref=(document.getElementById('poRef_'+memberId)||{value:''}).value.trim();
+  const fileEl=document.getElementById('poFile_'+memberId);
+  const file=fileEl&&fileEl.files?fileEl.files[0]:null;
   const by=document.getElementById('poBy_'+memberId).value.trim();
   const note=document.getElementById('poNote_'+memberId).value.trim();
   if(!(amt>0)){ say('أدخل المبلغ المصروف.', false); return; }
   if(!by){ say('اكتب اسم من صرف المبلغ.', false); return; }
+  if(method==='bank' && !ref){ say('اكتب رقم عملية التحويل البنكي.', false); return; }
+  if(method==='bank' && !file){ say('أرفق صورة إيصال التحويل.', false); return; }
+  if(file && file.size>5*1024*1024){ say('الإيصال أكبر من 5 ميغابايت.', false); return; }
   const sched=memberScheduledTotal(memberId);
   const already=(S.payouts||[]).filter(x=>x.member_id===memberId).reduce((t,x)=>t+Number(x.amount||0),0);
   if(already+amt>sched+0.0001){ say('المبلغ يتجاوز المتبقي له للصرف ('+fmt(Math.max(0,sched-already))+' ريال).', false); return; }
   if(DEMO){ S.payouts.push({member_id:memberId, amount:amt, paid_by:by, note:note, paid_at:new Date().toISOString()}); say('وضع العرض: لم يُحفظ.', true); return renderMembers(); }
-  const {error}=await sb.from('member_payouts').insert({association_id:S.cur.id, member_id:memberId, amount:amt, paid_by:by, note:note||null});
+  let receiptPath=null;
+  if(file){
+    const safe=file.name.replace(/[^A-Za-z0-9._-]/g,'_');
+    receiptPath=`${S.cur.id}/${memberId}/payout-${Date.now()}-${safe}`;
+    const up=await sb.storage.from('receipts').upload(receiptPath, file, {contentType:file.type, upsert:false});
+    if(up.error){ say('لم يُرفع الإيصال: '+up.error.message, false); return; }
+  }
+  const {error}=await sb.from('member_payouts').insert({association_id:S.cur.id, member_id:memberId, amount:amt, paid_by:by, note:note||null, method, bank_ref:ref||null, receipt_path:receiptPath});
   if(error){ say('لم يُحفظ: '+error.message, false); return; }
   say('تم تسجيل الصرف.', true);
   await loadCurrent(); renderMembers();
@@ -985,7 +1004,7 @@ function statementHtml(){
   }
   const debt=Math.max(0,(plan.debt&&plan.debt[mem.id]||0)-(S.debtPay||[]).filter(x=>x.member_id===mem.id).reduce((t,x)=>t+Number(x.amount||0),0));
   const paidOut=(S.payouts||[]).filter(x=>x.member_id===mem.id).reduce((t,x)=>t+Number(x.amount||0),0);
-  const payRows=(S.payouts||[]).filter(x=>x.member_id===mem.id).slice().reverse().map(x=>`<tr><td>${String(x.paid_at||'').slice(0,10)}</td><td>${fmt(Number(x.amount||0))}</td><td>${esc(x.paid_by||'—')}</td><td>${esc(x.note||'—')}</td></tr>`).join('');
+  const payRows=(S.payouts||[]).filter(x=>x.member_id===mem.id).slice().reverse().map(x=>`<tr><td>${String(x.paid_at||'').slice(0,10)}</td><td>${fmt(Number(x.amount||0))}</td><td>${esc(x.paid_by||'—')}</td><td>${x.method==='bank'?'تحويل بنكي':(x.method==='cash'?'نقداً':'—')}</td><td dir="ltr">${esc(x.bank_ref||'—')}</td><td>${esc(x.note||'—')}</td></tr>`).join('');
   const st=(STATUS_OPTS.find(o=>o[0]===(mem.status||'active'))||[])[1]||'';
   return `<div class="card" id="statement">
     <h3 style="margin:0 0 8px"><i class="ti ti-file-invoice"></i> كشف حساب العضو</h3>
@@ -1006,10 +1025,13 @@ function statementHtml(){
       <div><label>المبلغ المصروف</label><input id="poAmt_${mem.id}" type="number" min="0" step="0.001" style="width:120px"></div>
       <div><label>صرفه (اسم المسؤول)</label><input id="poBy_${mem.id}" style="width:160px"></div>
       <div><label>ملاحظة</label><input id="poNote_${mem.id}" style="width:200px"></div>
+      <div><label>طريقة التسليم</label><select id="poMethod_${mem.id}" onchange="payMethodChanged('${mem.id}')" style="width:140px"><option value="cash">نقداً (توقيع المستلم)</option><option value="bank">تحويل بنكي</option></select></div>
+      <div id="poBankBox_${mem.id}" style="display:none"><label>رقم العملية</label><input id="poRef_${mem.id}" dir="ltr" style="width:150px"></div>
+      <div id="poFileBox_${mem.id}" style="display:none"><label>صورة إيصال التحويل</label><input id="poFile_${mem.id}" type="file" accept="image/*,application/pdf" style="width:200px"></div>
       <button onclick="recordPayout('${mem.id}')"><i class="ti ti-cash"></i> تسجيل الصرف</button>
     </div>
-    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>صرفه</th><th>ملاحظة</th></tr></thead>
-      <tbody>${payRows||'<tr><td colspan="4">لم يُصرف له شيء بعد.</td></tr>'}</tbody></table></div>
+    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>صرفه</th><th>الطريقة</th><th>رقم العملية</th><th>ملاحظة</th></tr></thead>
+      <tbody>${payRows||'<tr><td colspan="6">لم يُصرف له شيء بعد.</td></tr>'}</tbody></table></div>
     <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>الشهر</th><th>التاريخ</th><th>الاشتراك المستحق</th><th>المدفوع</th><th>الاستلام المجدول</th></tr></thead>
       <tbody>${rowsArr.join('')}</tbody></table></div>
     <div class="hint">الاستلام المجدول يُحسب من الجدول، والصرف الفعلي لم يُسجَّل بعد في التطبيق.</div>
