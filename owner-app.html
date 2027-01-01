@@ -989,6 +989,38 @@ async function recordPayout(memberId){
   say('تم تسجيل الصرف.', true);
   await loadCurrent(); renderMembers();
 }
+// وثيقة تسليم مبلغ قابلة للطباعة (نافذة جديدة ثم الطباعة من المتصفح)
+function printHandover(payoutId){
+  const p=(S.payouts||[]).find(x=>String(x.id)===String(payoutId));
+  if(!p){ say('لم أجد هذه الدفعة.', false); return; }
+  const mem=S.members.find(x=>x.id===p.member_id);
+  const esc2=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const how=p.method==='bank'?'تحويل بنكي':(p.method==='cash'?'نقداً':'—');
+  const when=String(p.paid_at||'').slice(0,10);
+  const conf=p.recipient_confirmed_at?('تأكيد المستلم من البوابة: '+String(p.recipient_confirmed_at).slice(0,10)):'لم يؤكد المستلم من البوابة بعد';
+  const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>وثيقة تسليم مبلغ</title>
+<style>body{font-family:Tahoma,system-ui,sans-serif;margin:32px;color:#111}h1{font-size:22px;text-align:center;margin:0 0 4px}
+.sub{text-align:center;color:#555;margin-bottom:24px}table{width:100%;border-collapse:collapse;margin-top:12px}
+td{border:1px solid #999;padding:8px 10px;font-size:15px}td.k{background:#f2f2f2;width:32%;font-weight:bold}
+.sign{display:flex;justify-content:space-between;margin-top:56px}.sign div{width:44%;border-top:1px solid #000;padding-top:6px;text-align:center}
+.note{margin-top:28px;font-size:12px;color:#555;line-height:1.7}@media print{button{display:none}}</style></head><body>
+<h1>وثيقة تسليم مبلغ</h1><div class="sub">${esc2(S.cur?S.cur.name:'')}</div>
+<table><tr><td class="k">رقم الوثيقة</td><td dir="ltr">${esc2(String(p.id).slice(0,8).toUpperCase())}</td></tr>
+<tr><td class="k">اسم المستلم</td><td>${esc2(mem?mem.name:'—')}</td></tr>
+<tr><td class="k">المبلغ</td><td>${esc2(fmt(Number(p.amount||0)))} ريال عماني</td></tr>
+<tr><td class="k">تاريخ التسليم</td><td dir="ltr">${esc2(when)}</td></tr>
+<tr><td class="k">طريقة التسليم</td><td>${esc2(how)}</td></tr>
+<tr><td class="k">رقم عملية التحويل</td><td dir="ltr">${esc2(p.bank_ref||'—')}</td></tr>
+<tr><td class="k">سلّم المبلغ (المسؤول)</td><td>${esc2(p.paid_by||'—')}</td></tr>
+<tr><td class="k">ملاحظة</td><td>${esc2(p.note||'—')}</td></tr>
+<tr><td class="k">حالة الاستلام</td><td>${esc2(conf)}</td></tr></table>
+<div class="sign"><div>توقيع المسؤول</div><div>توقيع المستلم</div></div>
+<div class="note">أُعدّت هذه الوثيقة من نظام الجمعية لتوثيق تسليم المبلغ المذكور. نسخة منها تُحفظ لدى الجمعية.</div>
+<button onclick="window.print()" style="margin-top:24px;padding:8px 16px">طباعة</button></body></html>`;
+  const w=window.open('','_blank');
+  if(!w){ say('المتصفح منع النافذة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.', false); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
 function statementHtml(){
   const M=curM();
   const mem=S.members.find(x=>x.id===STATEMENT_MEMBER) || S.members[0];
@@ -1004,7 +1036,7 @@ function statementHtml(){
   }
   const debt=Math.max(0,(plan.debt&&plan.debt[mem.id]||0)-(S.debtPay||[]).filter(x=>x.member_id===mem.id).reduce((t,x)=>t+Number(x.amount||0),0));
   const paidOut=(S.payouts||[]).filter(x=>x.member_id===mem.id).reduce((t,x)=>t+Number(x.amount||0),0);
-  const payRows=(S.payouts||[]).filter(x=>x.member_id===mem.id).slice().reverse().map(x=>`<tr><td>${String(x.paid_at||'').slice(0,10)}</td><td>${fmt(Number(x.amount||0))}</td><td>${esc(x.paid_by||'—')}</td><td>${x.method==='bank'?'تحويل بنكي':(x.method==='cash'?'نقداً':'—')}</td><td dir="ltr">${esc(x.bank_ref||'—')}</td><td>${esc(x.note||'—')}</td></tr>`).join('');
+  const payRows=(S.payouts||[]).filter(x=>x.member_id===mem.id).slice().reverse().map(x=>`<tr><td>${String(x.paid_at||'').slice(0,10)}</td><td>${fmt(Number(x.amount||0))}</td><td>${esc(x.paid_by||'—')}</td><td>${x.method==='bank'?'تحويل بنكي':(x.method==='cash'?'نقداً':'—')}</td><td dir="ltr">${esc(x.bank_ref||'—')}</td><td>${esc(x.note||'—')}</td><td><button class="sec" style="padding:2px 8px;font-size:12px" onclick="printHandover('${x.id}')">طباعة الوثيقة</button></td></tr>`).join('');
   const st=(STATUS_OPTS.find(o=>o[0]===(mem.status||'active'))||[])[1]||'';
   return `<div class="card" id="statement">
     <h3 style="margin:0 0 8px"><i class="ti ti-file-invoice"></i> كشف حساب العضو</h3>
@@ -1030,8 +1062,8 @@ function statementHtml(){
       <div id="poFileBox_${mem.id}" style="display:none"><label>صورة إيصال التحويل</label><input id="poFile_${mem.id}" type="file" accept="image/*,application/pdf" style="width:200px"></div>
       <button onclick="recordPayout('${mem.id}')"><i class="ti ti-cash"></i> تسجيل الصرف</button>
     </div>
-    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>صرفه</th><th>الطريقة</th><th>رقم العملية</th><th>ملاحظة</th></tr></thead>
-      <tbody>${payRows||'<tr><td colspan="6">لم يُصرف له شيء بعد.</td></tr>'}</tbody></table></div>
+    <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>صرفه</th><th>الطريقة</th><th>رقم العملية</th><th>ملاحظة</th><th>وثيقة</th></tr></thead>
+      <tbody>${payRows||'<tr><td colspan="7">لم يُصرف له شيء بعد.</td></tr>'}</tbody></table></div>
     <div class="sheet" style="margin-top:8px"><table class="xl"><thead><tr><th>الشهر</th><th>التاريخ</th><th>الاشتراك المستحق</th><th>المدفوع</th><th>الاستلام المجدول</th></tr></thead>
       <tbody>${rowsArr.join('')}</tbody></table></div>
     <div class="hint">الاستلام المجدول يُحسب من الجدول، والصرف الفعلي لم يُسجَّل بعد في التطبيق.</div>
