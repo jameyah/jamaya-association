@@ -84,6 +84,18 @@
     <div id="loginMsg"></div>
   </section>
 
+  <!-- حاسبة الاشتراك (تقديرية) -->
+  <section class="card" id="sCalc">
+    <h2>حاسبة الاشتراك</h2>
+    <div class="muted">تقدير سريع لما ستدفعه خلال الجمعية. الأرقام تقديرية ولا تُلزم الجمعية.</div>
+    <div class="grid" style="margin-top:10px">
+      <div><label for="calcAmt">المبلغ الشهري (ريال عماني)</label><input id="calcAmt" type="number" min="0" step="0.001" inputmode="decimal"></div>
+      <div><label for="calcMonths">عدد الشهور</label><input id="calcMonths" type="number" min="1" max="240" step="1" inputmode="numeric"></div>
+    </div>
+    <div style="margin-top:12px"><button onclick="calcSubscription()"><i class="ti ti-calculator"></i> احسب</button></div>
+    <div id="calcOut" class="grid" style="margin-top:12px"></div>
+  </section>
+
   <!-- أول دخول: تغيير الرمز -->
   <section id="sSetCode" class="card hidden">
     <h2>أول دخول: اختر رمزك الشخصي</h2>
@@ -268,6 +280,16 @@ function renderNotices(d){
     + n.map(x=>'<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:6px">'+esc(x.message)+'</div>').join('')
     + '<div class="muted">إن كان لديك اعتراض على أي تغيير، تواصل مع المسؤول مباشرة.</div>'
     + '<div class="row" style="margin-top:8px"><button class="sec" onclick="ackNotices()"><i class="ti ti-check"></i> تم الاطلاع</button></div>';
+}
+function calcSubscription(){
+  const amt=Number(($('calcAmt')||{}).value||0);
+  const months=Number(($('calcMonths')||{}).value||0);
+  const out=$('calcOut');
+  if(!(amt>0) || !(months>=1)){ out.innerHTML='<div class="muted">اكتب المبلغ الشهري وعدد الشهور.</div>'; return; }
+  const total=amt*months;
+  out.innerHTML='<div class="stat">الشهري<b>'+fmt(amt)+' ريال</b></div>'
+    +'<div class="stat">عدد الشهور<b>'+months+'</b></div>'
+    +'<div class="stat">إجمالي ما تدفعه<b>'+fmt(total)+' ريال</b></div>';
 }
 function renderPayouts(list){
   const rows = list.map(p=>{
