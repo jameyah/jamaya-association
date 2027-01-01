@@ -119,6 +119,7 @@
     <button class="nav" data-page="subs" onclick="go('subs')"><i class="ti ti-coins"></i><span>الاشتراكات والاستلامات</span></button>
     <button class="nav" data-page="collect" onclick="go('collect')"><i class="ti ti-cash"></i><span>الأقساط والتحصيل</span></button>
     <button class="nav" data-page="schedule" onclick="go('schedule')"><i class="ti ti-table"></i><span>الجدول الكامل</span></button>
+    <button class="nav" data-page="reports" onclick="go('reports')"><i class="ti ti-report"></i><span>التقارير</span></button>
     <button class="nav" data-page="settings" onclick="go('settings')"><i class="ti ti-settings"></i><span>إعدادات الجمعية</span></button>
     <button class="nav bottom" onclick="logout()"><i class="ti ti-logout"></i><span>خروج</span></button>
   </aside>
@@ -138,6 +139,7 @@
     <section class="page hidden" id="p-collect"></section>
     <section class="page hidden" id="p-schedule"></section>
     <section class="page hidden" id="p-settings"></section>
+    <section class="page hidden" id="p-reports"></section>
     <div id="pageMsg" class="msg"></div>
   </main>
 </div>
@@ -434,7 +436,8 @@ const PAGES = {
   subs:['الاشتراكات والاستلامات', renderSubs],
   collect:['الأقساط والتحصيل', renderCollect],
   schedule:['الجدول الكامل', renderSchedule],
-  settings:['إعدادات الجمعية', renderSettings]
+  settings:['إعدادات الجمعية', renderSettings],
+  reports:['التقارير بين تاريخين', renderReports]
 };
 
 async function go(page){
@@ -1045,6 +1048,60 @@ td{border:1px solid #999;padding:8px 10px;font-size:15px}td.k{background:#f2f2f2
 <div class="sign"><div>توقيع المستلم (المسؤول)</div><div>توقيع العضو</div></div>
 <div class="note">أُعدّ هذا السند من نظام الجمعية لتوثيق استلام الدفعة المذكورة. نسخة منه تُحفظ لدى الجمعية.</div>
 <button onclick="window.print()" style="margin-top:24px;padding:8px 16px">طباعة</button></body></html>`;
+  const w=window.open('','_blank');
+  if(!w){ say('المتصفح منع النافذة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.', false); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+// تقارير بين تاريخين: المقبوضات والمصروفات والصافي للجمعية الحالية
+function renderReports(){
+  const box=document.getElementById('p-reports');
+  const today=new Date(); const y=today.getFullYear(), m=String(today.getMonth()+1).padStart(2,'0');
+  const first=y+'-'+m+'-01', now=today.toISOString().slice(0,10);
+  box.innerHTML=`<div class="card"><h3 style="margin:0 0 10px">التقارير بين تاريخين</h3>
+    <div class="row"><div><label>من تاريخ</label><input id="rpFrom" type="date" value="${first}"></div>
+    <div><label>إلى تاريخ</label><input id="rpTo" type="date" value="${now}"></div>
+    <button onclick="buildReport()"><i class="ti ti-search"></i> عرض التقرير</button>
+    <button class="sec" onclick="printReport()"><i class="ti ti-printer"></i> طباعة</button></div>
+    <div id="rpOut" style="margin-top:14px"></div></div>`;
+  buildReport();
+}
+function reportRows(from,to){
+  const inRange=d=>{ const x=String(d||'').slice(0,10); return x && x>=from && x<=to; };
+  const rec=(S.payments||[]).filter(p=>p.status==='confirmed' && inRange(p.decided_at||p.submitted_at))
+    .map(p=>({date:String(p.decided_at||p.submitted_at).slice(0,10), type:'قبض', member:memberName(p.member_id), amount:Number(p.amount||p.ocr_amount||0), ref:receiptNo(p)}));
+  const pay=(S.payouts||[]).filter(p=>inRange(p.paid_at))
+    .map(p=>({date:String(p.paid_at).slice(0,10), type:'صرف', member:memberName(p.member_id), amount:Number(p.amount||0), ref:p.method==='bank'?(p.bank_ref||'تحويل'):'نقداً'}));
+  return rec.concat(pay).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+}
+let REPORT=null;
+function buildReport(){
+  const from=document.getElementById('rpFrom').value, to=document.getElementById('rpTo').value;
+  const out=document.getElementById('rpOut');
+  if(!from||!to||from>to){ out.innerHTML='<div class="muted">اختر تاريخاً صحيحاً: بداية قبل النهاية.</div>'; return; }
+  const rows=reportRows(from,to);
+  const recv=rows.filter(r=>r.type==='قبض').reduce((t,r)=>t+r.amount,0);
+  const paid=rows.filter(r=>r.type==='صرف').reduce((t,r)=>t+r.amount,0);
+  REPORT={from,to,rows,recv,paid};
+  out.innerHTML=`<div class="grid">
+      <div class="stat">إجمالي المقبوض<b>${fmt(recv)} ريال</b></div>
+      <div class="stat">إجمالي المصروف<b>${fmt(paid)} ريال</b></div>
+      <div class="stat">الصافي (المقبوض − المصروف)<b>${fmt(recv-paid)} ريال</b></div></div>
+    <div class="sheet" style="margin-top:10px"><table class="xl"><thead><tr><th>التاريخ</th><th>النوع</th><th>العضو</th><th>المبلغ</th><th>المرجع</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${r.type}</td><td>${esc(r.member)}</td><td>${fmt(r.amount)}</td><td dir="ltr">${esc(r.ref)}</td></tr>`).join('')||'<tr><td colspan="5">لا توجد حركات في هذه الفترة.</td></tr>'}</tbody></table></div>`;
+}
+function printReport(){
+  if(!REPORT){ say('اعرض التقرير أولا.', false); return; }
+  const esc2=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const rows=REPORT.rows.map(r=>`<tr><td>${esc2(r.date)}</td><td>${r.type}</td><td>${esc2(r.member)}</td><td>${esc2(fmt(r.amount))}</td><td dir="ltr">${esc2(r.ref)}</td></tr>`).join('');
+  const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير</title>
+<style>body{font-family:Tahoma,system-ui,sans-serif;margin:28px;color:#111}h1{font-size:20px;text-align:center;margin:0}
+.sub{text-align:center;color:#555;margin:6px 0 18px}table{width:100%;border-collapse:collapse;margin-top:12px}
+td,th{border:1px solid #999;padding:6px 8px;font-size:13px}th{background:#f2f2f2}.tot{margin-top:12px;font-weight:bold}
+@media print{button{display:none}}</style></head><body>
+<h1>تقرير الجمعية</h1><div class="sub">${esc2(S.cur?S.cur.name:'')} · من ${esc2(REPORT.from)} إلى ${esc2(REPORT.to)}</div>
+<div class="tot">إجمالي المقبوض: ${esc2(fmt(REPORT.recv))} ريال · إجمالي المصروف: ${esc2(fmt(REPORT.paid))} ريال · الصافي: ${esc2(fmt(REPORT.recv-REPORT.paid))} ريال</div>
+<table><thead><tr><th>التاريخ</th><th>النوع</th><th>العضو</th><th>المبلغ</th><th>المرجع</th></tr></thead><tbody>${rows||'<tr><td colspan="5">لا توجد حركات</td></tr>'}</tbody></table>
+<button onclick="window.print()" style="margin-top:20px;padding:8px 16px">طباعة</button></body></html>`;
   const w=window.open('','_blank');
   if(!w){ say('المتصفح منع النافذة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.', false); return; }
   w.document.open(); w.document.write(html); w.document.close();
